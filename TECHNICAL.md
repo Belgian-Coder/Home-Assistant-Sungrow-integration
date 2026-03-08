@@ -27,39 +27,39 @@ Reusable logic lives in `config/custom_templates/helpers.jinja` and is imported 
 ## Data Flow
 
 ```
-┌─────────────────────┐
-│   Sungrow SHx       │
-│   Inverter           │
-│   (Modbus TCP :502) │
-└─────────┬───────────┘
-          │ Input/Holding Registers
-          ▼
-┌─────────────────────┐
-│ modbus_sungrow.yaml  │ ◄── 172 sensors + 33 automations
-│ (Protocol Layer)     │     Read sensors, write control registers
-└─────────┬───────────┘
-          │ Raw sensor entities
-          ▼
-┌─────────────────────┐
-│ Template Sensors     │ ◄── Binary sensors, calculated values
-│ (Derived States)     │     PV generating, battery charging, load power
-└─────────┬───────────┘
-          │ Processed entities
-          ▼
-┌─────────────────────────────────────────────────┐
-│                 Automation Layer                  │
-│                                                   │
-│  ┌──────────────┐  ┌─────────────┐  ┌─────────┐ │
-│  │ Night Charge  │  │ Peak Shaving│  │ EV      │ │
-│  │ (6 auto.)     │  │ (5 auto.)   │  │ Surplus │ │
-│  │               │  │             │  │ (6 auto.)│ │
-│  └──────┬───────┘  └──────┬──────┘  └────┬────┘ │
-│         │                 │               │       │
-│         ▼                 ▼               ▼       │
-│  Modbus writes      P1 smart meter   Zaptec API  │
-│  (EMS mode,         feedback loop    (current     │
-│   forced charge)                      adjustment) │
-└───────────────────────────────────────────────────┘
+┌──────────────────────┐
+│ Sungrow SHx           │
+│ Inverter              │
+│ (Modbus TCP :502)     │
+└──────────┬───────────┘
+           │ Input/Holding Registers
+           ▼
+┌──────────────────────┐
+│ modbus_sungrow.yaml   │ ◄── 172 sensors + 33 automations
+│ (Protocol Layer)      │     Read sensors, write control registers
+└──────────┬───────────┘
+           │ Raw sensor entities
+           ▼
+┌──────────────────────┐
+│ Template Sensors      │ ◄── Binary sensors, calculated values
+│ (Derived States)      │     PV generating, battery charging, load power
+└──────────┬───────────┘
+           │ Processed entities
+           ▼
+┌──────────────────────────────────────────────────┐
+│                 Automation Layer                   │
+│                                                    │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────┐│
+│  │ Night Charge  │  │ Peak Shaving  │  │ EV       ││
+│  │ (6 auto.)     │  │ (5 auto.)     │  │ Surplus  ││
+│  │               │  │               │  │ (6 auto.)││
+│  └──────┬───────┘  └───────┬───────┘  └────┬─────┘│
+│         │                  │                │      │
+│         ▼                  ▼                ▼      │
+│  Modbus writes       P1 smart meter    Zaptec API  │
+│  (EMS mode,          feedback loop     (current    │
+│   forced charge)                        adjustment)│
+└──────────────────────────────────────────────────┘
 ```
 
 ## File Details
@@ -254,35 +254,35 @@ Checks if the current time falls within a configurable window defined by two `in
 The integration files are designed to work together through shared entities and macros:
 
 ```
-                    ┌──────────────────┐
-                    │ modbus_sungrow    │
-                    │ (register R/W)    │
-                    └────┬────┬────────┘
-                         │    ▲
-              Reads      │    │  Writes (EMS mode,
-              sensors    │    │  forced charge)
-                         ▼    │
-┌────────────────┐  ┌────────────────┐
-│ peak_shaving   │─▶│ sg_night_charge│
-│                │  │                │
-│ Reads:         │  │ Sets:          │
-│ battery_max_   │  │ EMS mode       │
-│ for_schedule() │  │ Charge power   │
-│ to know ceiling│  │ SOC targets    │
-└───────┬────────┘  └────────────────┘
-        │
-        │ Clamps via
-        │ grid_safe_ev_current()
-        ▼
-┌────────────────┐
-│ ev_surplus     │
-│                │
-│ Reads:         │
-│ PV, load from  │
-│ modbus sensors │
-│ Controls:      │
-│ Zaptec charger │
-└────────────────┘
+                     ┌───────────────────┐
+                     │ modbus_sungrow     │
+                     │ (register R/W)     │
+                     └────┬─────┬────────┘
+                          │     ▲
+               Reads      │     │  Writes (EMS mode,
+               sensors    │     │  forced charge)
+                          ▼     │
+┌─────────────────┐  ┌─────────────────┐
+│ peak_shaving    │─▶│ sg_night_charge  │
+│                 │  │                  │
+│ Reads:          │  │ Sets:            │
+│ battery_max_    │  │ EMS mode         │
+│ for_schedule()  │  │ Charge power     │
+│ to know ceiling │  │ SOC targets      │
+└────────┬────────┘  └─────────────────┘
+         │
+         │ Clamps via
+         │ grid_safe_ev_current()
+         ▼
+┌─────────────────┐
+│ ev_surplus       │
+│                  │
+│ Reads:           │
+│ PV, load from    │
+│ modbus sensors   │
+│ Controls:        │
+│ Zaptec charger   │
+└─────────────────┘
 ```
 
 - **Peak shaving → Night charge**: Peak shaving reads `battery_max_for_schedule()` to determine the current charge power ceiling. It reduces battery charge power within this range to keep grid import under the threshold.

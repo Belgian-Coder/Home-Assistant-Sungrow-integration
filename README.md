@@ -153,19 +153,19 @@ Control is achieved by writing to holding registers — the automations translat
 ### Night Charging Flow
 
 ```
-21:00 (P1 Start)          00:00 (P2 Switch)         06:00 (End)
-    │                          │                        │
-    ▼                          ▼                        ▼
-┌─────────────┐          ┌─────────────┐          ┌──────────────┐
-│ Forced Charge│          │ Forced Charge│          │ Self-Consume  │
-│ High Power   │───────▶ │ Low Power    │───────▶ │ or Stop       │
-│ (P1 setpoint)│          │ (P2 setpoint)│          │ (configurable)│
-└─────────────┘          └─────────────┘          └──────────────┘
-       │                        │
-       ▼                        ▼
-  SOC Thermostat           SOC Thermostat
-  monitors target          monitors target
-  ± hysteresis             ± hysteresis
+21:00 (P1 Start)           00:00 (P2 Switch)          06:00 (End)
+       │                          │                         │
+       ▼                          ▼                         ▼
+┌──────────────┐           ┌──────────────┐          ┌───────────────┐
+│ Forced Charge │           │ Forced Charge │          │ Self-Consume   │
+│ High Power    │─────────▶│ Low Power     │────────▶│ or Stop        │
+│ (P1 setpoint) │           │ (P2 setpoint) │          │ (configurable) │
+└──────────────┘           └──────────────┘          └───────────────┘
+       │                          │
+       ▼                          ▼
+  SOC Thermostat             SOC Thermostat
+  monitors target            monitors target
+  ± hysteresis               ± hysteresis
 ```
 
 When **smart mode** is enabled, the system uses Solcast solar forecasts to calculate the optimal SOC target: if tomorrow has abundant sun, it charges less (or skips entirely); if it's cloudy, it charges to a higher SOC.
