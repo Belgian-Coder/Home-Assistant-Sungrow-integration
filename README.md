@@ -42,6 +42,12 @@ Built on top of [mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant](https://git
 - **Lovelace dashboard** (YAML mode) for the night charge system with 11 card sections covering scheduling, setpoints, live status, EV charging, and test triggers
 - **5 reusable Jinja2 macros** for time handling, power scheduling, grid-safe EV current calculation, and midnight-crossing time windows
 
+## Dashboard Screenshots
+
+![Dashboard overview](images/dashboard_example.png)
+
+![Dashboard detail](images/dashboard_example_2.png)
+
 ## Prerequisites
 
 - **Home Assistant** >= 2024.10
