@@ -1,0 +1,841 @@
+# =============================================================================
+# EV Surplus Solar Charging Configuration
+# =============================================================================
+# Automatic EV charging using solar surplus (configurable window) and
+# scheduled night charging during cheap rate window (configurable).
+#
+# Uses P1 smart meter for real-time grid monitoring (<1s response)
+# Coordinates with battery charging to avoid conflicts
+# =============================================================================
+
+# === Input Helpers ===
+
+input_boolean:
+  ev_surplus_charging_enabled:
+    name: EV surplus charging enabled
+    icon: mdi:car-electric
+
+  ev_night_charging_enabled:
+    name: EV night charging enabled (00:00-06:00)
+    icon: mdi:weather-night
+
+  ev_battery_priority:
+    name: Battery priority during night charging
+    icon: mdi:battery-charging
+
+input_number:
+  ev_surplus_start_threshold:
+    name: Surplus to start charging (W)
+    min: 0
+    max: 5000
+    step: 50
+    unit_of_measurement: "W"
+    mode: slider
+    icon: mdi:solar-power
+
+  ev_surplus_stop_threshold:
+    name: Surplus to stop charging (W)
+    min: 0
+    max: 4000
+    step: 50
+    unit_of_measurement: "W"
+    mode: slider
+    icon: mdi:solar-power-variant
+
+  ev_min_charging_current:
+    name: Minimum charging current (A)
+    min: 6
+    max: 16
+    step: 1
+    unit_of_measurement: "A"
+    mode: slider
+    icon: mdi:current-ac
+
+  ev_max_charging_current:
+    name: Maximum charging current (A)
+    min: 6
+    max: 32
+    step: 1
+    unit_of_measurement: "A"
+    mode: slider
+    icon: mdi:current-ac
+
+  ev_battery_min_soc_for_ev:
+    name: Min battery SOC to allow EV charging (%)
+    min: 0
+    max: 50
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-low
+
+  ev_surplus_margin:
+    name: Surplus margin / buffer (W)
+    min: 0
+    max: 2000
+    step: 10
+    unit_of_measurement: "W"
+    mode: slider
+    icon: mdi:margin
+
+input_datetime:
+  ev_surplus_start_time:
+    name: Surplus charging start time
+    has_date: false
+    has_time: true
+
+  ev_surplus_end_time:
+    name: Surplus charging end time
+    has_date: false
+    has_time: true
+
+  ev_night_start_time:
+    name: Night charging start time
+    has_date: false
+    has_time: true
+
+  ev_night_end_time:
+    name: Night charging end time
+    has_date: false
+    has_time: true
+
+# === Template Sensors ===
+
+template:
+  - sensor:
+      - name: "EV available surplus power"
+        unique_id: ev_available_surplus_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        icon: mdi:solar-power
+        state: >-
+          {# Use inverter sensors directly: PV production - household load #}
+          {# This correctly accounts for household usage even when battery #}
+          {# is absorbing all solar (no grid export in that case). #}
+          {% set raw_pv = states('sensor.total_dc_power') %}
+          {% set raw_load = states('sensor.load_power') %}
+
+          {# Add current EV power back to prevent oscillation: load_power #}
+          {# includes EV draw, so without this the surplus would drop as #}
+          {# soon as EV starts charging, causing start/stop cycling. #}
+          {# Use max(charge_power, setting×230): load_power (inverter, ~10s) #}
+          {# updates faster than charge_power (Zaptec cloud, ~60s). After a #}
+          {# current increase, load_power already reflects the higher draw but #}
+          {# charge_power still shows the old value. max() ensures we use the #}
+          {# commanded draw (setting) during this lag window, giving correct #}
+          {# surplus = PV − household. During ramp-down, max briefly overstates #}
+          {# by the old−new difference, but this self-corrects within one cycle #}
+          {# once charge_power updates (~60s). #}
+          {% set charging = is_state('sensor.zaptec_charging_station_charger_mode', 'connected_charging') %}
+          {% set charge_w = states('sensor.zaptec_charging_station_charge_power') | float(0) %}
+          {% set ev_setting_w = states('number.zaptec_charging_station_charger_max_current') | float(0) * 230 %}
+          {# Only use max(charge_w, setting_w) when car is actually drawing power. #}
+          {# If charge_w ≈ 0 the car has stopped (full/paused) — don't use the   #}
+          {# setting as fallback or we add phantom surplus.                        #}
+          {% set current_ev_w = ([charge_w, ev_setting_w] | max if charging and charge_w > 100 else charge_w if charging else 0) %}
+
+          {# Battery SOC protection #}
+          {% set battery_soc = states('sensor.battery_level') | float(0) %}
+          {% set min_battery_soc = states('input_number.ev_battery_min_soc_for_ev') | float(20) %}
+
+          {# If sensors unavailable, report 0 (safe: won't start charging) #}
+          {% if raw_pv in ['unavailable', 'unknown'] or raw_load in ['unavailable', 'unknown'] %}
+            0
+          {% elif battery_soc < min_battery_soc %}
+            0
+          {% else %}
+            {% set pv_w = raw_pv | float(0) %}
+            {% set load_w = raw_load | float(0) %}
+            {% set margin = states('input_number.ev_surplus_margin') | float(0) %}
+            {{ [0, pv_w - load_w + current_ev_w - margin] | max }}
+          {% endif %}
+        attributes:
+          pv_power_w: "{{ states('sensor.total_dc_power') | float(0) }}"
+          load_power_w: "{{ states('sensor.load_power') | float(0) }}"
+          margin_w: "{{ states('input_number.ev_surplus_margin') | float(0) }}"
+          current_ev_w: >-
+            {% set charging = is_state('sensor.zaptec_charging_station_charger_mode', 'connected_charging') %}
+            {% set charge_w = states('sensor.zaptec_charging_station_charge_power') | float(0) %}
+            {% set setting_w = states('number.zaptec_charging_station_charger_max_current') | float(0) * 230 %}
+            {{ ([charge_w, setting_w] | max if charging and charge_w > 100 else charge_w if charging else 0) }}
+          charge_power_raw: "{{ states('sensor.zaptec_charging_station_charge_power') }}"
+          ev_max_current_setting: "{{ states('number.zaptec_charging_station_charger_max_current') }}"
+          battery_soc: "{{ states('sensor.battery_level') | float(0) }}"
+          battery_protecting: >-
+            {{ states('sensor.battery_level') | float(0) <
+               states('input_number.ev_battery_min_soc_for_ev') | float(20) }}
+          data_source: "Sungrow inverter (PV - load + EV - margin) with max(charge_w, setting_w) to handle Zaptec API latency"
+
+      - name: "EV optimal charging current"
+        unique_id: ev_optimal_charging_current
+        unit_of_measurement: "A"
+        icon: mdi:current-ac
+        state: >-
+          {% set surplus_w = states('sensor.ev_available_surplus_power') | float(0) %}
+          {{ (surplus_w / 230) | round(1) }}
+        attributes:
+          surplus_power_w: "{{ states('sensor.ev_available_surplus_power') | float(0) }}"
+          voltage: 230
+          min_current: "{{ states('input_number.ev_min_charging_current') | float(6) }}"
+          max_current: "{{ states('input_number.ev_max_charging_current') | float(8) }}"
+
+      - name: "EV charging status"
+        unique_id: ev_charging_status
+        icon: mdi:ev-station
+        state: >-
+          {% set charger_mode = states('sensor.zaptec_charging_station_charger_mode') %}
+          {% set charging_power = states('sensor.zaptec_charging_station_charge_power') | float(0) %}
+
+          {% if charger_mode == 'disconnected' %}
+            Disconnected
+          {% elif charger_mode == 'connected_requesting' %}
+            Ready to charge
+          {% elif charger_mode == 'connected_charging' %}
+            Charging ({{ (charging_power / 1000) | round(1) }} kW)
+          {% elif charger_mode == 'connected_finished' %}
+            Connected (idle)
+          {% else %}
+            Unknown
+          {% endif %}
+        attributes:
+          charger_mode: "{{ states('sensor.zaptec_charging_station_charger_mode') }}"
+          charging_power_w: "{{ states('sensor.zaptec_charging_station_charge_power') | float(0) }}"
+          charging_current_a: "{{ states('sensor.zaptec_charging_station_allocated_charge_current') | float(0) }}"
+          session_energy_kwh: "{{ states('sensor.zaptec_charging_station_session_total_charge') | float(0) }}"
+
+  - binary_sensor:
+      - name: "EV surplus charging conditions met"
+        unique_id: ev_surplus_charging_conditions_met
+        icon: mdi:check-circle
+        state: >-
+          {% from 'helpers.jinja' import in_time_window %}
+          {% set _t = now() %}{# force HA to re-evaluate on clock change #}
+          {% set enabled = is_state('input_boolean.ev_surplus_charging_enabled', 'on') %}
+          {% set charger_ready = states('sensor.zaptec_charging_station_charger_mode') in ['connected_requesting', 'connected_charging', 'connected_finished'] %}
+          {% set surplus = states('sensor.ev_available_surplus_power') | float(0) %}
+          {% set threshold = states('input_number.ev_surplus_start_threshold') | float(1200) %}
+          {% set time_ok = in_time_window('input_datetime.ev_surplus_start_time', 'input_datetime.ev_surplus_end_time', '08:00:00', '20:00:00') | trim == 'True' %}
+
+          {{ enabled and charger_ready and surplus >= threshold and time_ok }}
+        attributes:
+          enabled: "{{ is_state('input_boolean.ev_surplus_charging_enabled', 'on') }}"
+          charger_ready: "{{ states('sensor.zaptec_charging_station_charger_mode') in ['connected_requesting', 'connected_charging', 'connected_finished'] }}"
+          surplus_sufficient: >-
+            {{ states('sensor.ev_available_surplus_power') | float(0) >=
+               states('input_number.ev_surplus_start_threshold') | float(1200) }}
+          time_window_ok: >-
+            {% from 'helpers.jinja' import in_time_window %}
+            {{ in_time_window('input_datetime.ev_surplus_start_time', 'input_datetime.ev_surplus_end_time', '08:00:00', '20:00:00') | trim == 'True' }}
+
+      - name: "EV night charging active"
+        unique_id: ev_night_charging_active
+        icon: mdi:weather-night
+        state: >-
+          {% from 'helpers.jinja' import in_time_window %}
+          {% set _t = now() %}{# force HA to re-evaluate on clock change #}
+          {% set enabled = is_state('input_boolean.ev_night_charging_enabled', 'on') %}
+          {% set in_window = in_time_window('input_datetime.ev_night_start_time', 'input_datetime.ev_night_end_time', '00:00:00', '06:00:00') | trim == 'True' %}
+          {{ enabled and in_window }}
+
+# === Automations ===
+
+automation:
+  - id: ev_surplus_charging_monitor
+    alias: "EV: Surplus charging monitor"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      # Monitor surplus every 30 seconds for responsive current adjustment
+      - platform: time_pattern
+        seconds: "/30"
+
+      # Immediate response when surplus becomes available
+      - platform: numeric_state
+        entity_id: sensor.ev_available_surplus_power
+        above: input_number.ev_surplus_start_threshold
+        for:
+          seconds: 30
+
+      # Stop if surplus drops
+      - platform: numeric_state
+        entity_id: sensor.ev_available_surplus_power
+        below: input_number.ev_surplus_stop_threshold
+        for:
+          minutes: 1
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.ev_surplus_charging_enabled
+        state: 'on'
+
+      # Only during surplus charging window (not night charging)
+      - condition: state
+        entity_id: binary_sensor.ev_night_charging_active
+        state: 'off'
+
+    action:
+      - choose:
+          # Scenario 1: Start charging (surplus available, not charging)
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.ev_surplus_charging_conditions_met
+                state: 'on'
+              - condition: template
+                value_template: >-
+                  {{ states('sensor.zaptec_charging_station_charger_mode') in
+                     ['connected_requesting', 'connected_finished'] }}
+            sequence:
+              # Start at optimal current directly — grid_safe_ev_current()
+              # already caps by grid headroom and ev_max, so there's no
+              # unsafe surge risk. Starting at ev_min would require peak
+              # shaving or slow 30s cycles to ramp up, causing minutes of
+              # sub-optimal charging after each start.
+              - variables:
+                  ev_start_current: >-
+                    {% from 'helpers.jinja' import grid_safe_ev_current %}
+                    {% set optimal = states('sensor.ev_optimal_charging_current') | float(6) %}
+                    {{ grid_safe_ev_current(optimal) }}
+              - if:
+                  - condition: template
+                    value_template: "{{ ev_start_current | int > 0 }}"
+                then:
+                  - service: number.set_value
+                    target:
+                      entity_id: number.zaptec_charging_station_charger_max_current
+                    data:
+                      value: "{{ ev_start_current }}"
+                    continue_on_error: true
+                  - delay:
+                      seconds: 2
+                  - service: switch.turn_on
+                    target:
+                      entity_id: switch.zaptec_charging_station_charging
+                    continue_on_error: true
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Surplus Charging] Started charging from solar surplus at {{ ev_start_current }}A.
+                        Available: {{ states('sensor.ev_available_surplus_power') }}W,
+                        optimal: {{ states('sensor.ev_optimal_charging_current') }}A.
+                      level: warning
+                  # Wait for Zaptec to transition to connected_charging (~60s API latency).
+                  # mode: single blocks 30s retriggers during this wait, preventing double-authorize.
+                  - delay:
+                      seconds: 90
+                  # Retry: verify charger actually started after API latency
+                  - if:
+                      - condition: template
+                        value_template: "{{ states('sensor.zaptec_charging_station_charger_mode') != 'connected_charging' }}"
+                    then:
+                      - service: switch.turn_on
+                        target:
+                          entity_id: switch.zaptec_charging_station_charging
+                        continue_on_error: true
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [EV Surplus Charging] Charger didn't start after 90s
+                            (mode={{ states('sensor.zaptec_charging_station_charger_mode') }}), retrying switch.turn_on...
+                          level: warning
+                else:
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Surplus Charging] Surplus available but grid import exceeds peak shaving threshold.
+                        Skipping EV start.
+                      level: warning
+
+          # Scenario 2: Adjust charging rate (already charging, adjust current)
+          # Uses stop_threshold (not start_threshold) so current is adjusted
+          # in the hysteresis dead zone between start and stop thresholds.
+          # No delay needed: the surplus sensor uses real charge_power
+          # (when plausible) or falls back to max_current×230, so after
+          # we set a new current the surplus self-corrects and the next
+          # trigger sees target ≈ current → no redundant API calls.
+          - conditions:
+              - condition: state
+                entity_id: sensor.zaptec_charging_station_charger_mode
+                state: 'connected_charging'
+              - condition: template
+                value_template: >-
+                  {% set surplus = states('sensor.ev_available_surplus_power') %}
+                  {% set stop = states('input_number.ev_surplus_stop_threshold') | float(600) %}
+                  {{ surplus not in ['unavailable', 'unknown'] and surplus | float(0) >= stop }}
+            sequence:
+              - variables:
+                  current_amps: >-
+                    {{ states('number.zaptec_charging_station_charger_max_current') | float(0) }}
+                  ev_target_current: >-
+                    {% from 'helpers.jinja' import grid_safe_ev_current %}
+                    {{ grid_safe_ev_current(states('sensor.ev_optimal_charging_current') | float(6)) }}
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {{ ev_target_current | int > 0 and
+                         ev_target_current | int != current_amps | int }}
+                then:
+                  - service: number.set_value
+                    target:
+                      entity_id: number.zaptec_charging_station_charger_max_current
+                    data:
+                      value: "{{ ev_target_current }}"
+                    continue_on_error: true
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Surplus Charging] Adjusted current from {{ current_amps | int }}A to {{ ev_target_current }}A.
+                        Surplus: {{ states('sensor.ev_available_surplus_power') }}W.
+                      level: warning
+                else:
+                  - if:
+                      - condition: template
+                        value_template: "{{ ev_target_current | int <= 0 }}"
+                    then:
+                      # Grid overloaded even with EV charging — stop EV
+                      - service: switch.turn_off
+                        target:
+                          entity_id: switch.zaptec_charging_station_charging
+                        continue_on_error: true
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [EV Surplus Charging] Grid import exceeds peak shaving threshold.
+                            Stopped EV surplus charging.
+                          level: warning
+
+          # Scenario 3: Stop charging (surplus insufficient)
+          - conditions:
+              - condition: state
+                entity_id: sensor.zaptec_charging_station_charger_mode
+                state: 'connected_charging'
+              - condition: template
+                value_template: >-
+                  {% set surplus = states('sensor.ev_available_surplus_power') %}
+                  {% set stop = states('input_number.ev_surplus_stop_threshold') | float(600) %}
+                  {{ surplus in ['unavailable', 'unknown'] or surplus | float(0) < stop }}
+            sequence:
+              - service: switch.turn_off
+                target:
+                  entity_id: switch.zaptec_charging_station_charging
+                continue_on_error: true
+              - service: system_log.write
+                data:
+                  message: >-
+                    [EV Surplus Charging] Stopped charging - insufficient surplus.
+                    Available: {{ states('sensor.ev_available_surplus_power') }}W
+                    (threshold: {{ states('input_number.ev_surplus_stop_threshold') }}W)
+                  level: warning
+              # Retry: verify charger actually stopped after API latency
+              - delay:
+                  seconds: 60
+              - if:
+                  - condition: state
+                    entity_id: sensor.zaptec_charging_station_charger_mode
+                    state: 'connected_charging'
+                then:
+                  - service: switch.turn_off
+                    target:
+                      entity_id: switch.zaptec_charging_station_charging
+                    continue_on_error: true
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Surplus Charging] Charger didn't stop after 60s, retrying switch.turn_off...
+                      level: warning
+
+  - id: ev_night_charging_monitor
+    alias: "EV: Night charging monitor"
+    mode: single
+    max_exceeded: silent
+    description: >
+      During night charging window, starts EV at minimum current and
+      dynamically adjusts based on grid headroom. When battery charging
+      reduces or battery fills up, EV current ramps up toward max.
+    trigger:
+      # Monitor grid headroom every 30 seconds for responsive adjustment
+      - platform: time_pattern
+        seconds: "/30"
+
+      # Initial trigger at night window start
+      - platform: time
+        at: input_datetime.ev_night_start_time
+
+      # Immediate response when EV gets connected during night window
+      - platform: state
+        entity_id: sensor.zaptec_charging_station_charger_mode
+        to: 'connected_requesting'
+
+      # Also trigger when a session finishes but car can still accept charge
+      - platform: state
+        entity_id: sensor.zaptec_charging_station_charger_mode
+        to: 'connected_finished'
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.ev_night_charging_enabled
+        state: 'on'
+
+      # Must be inside the night charging window
+      - condition: state
+        entity_id: binary_sensor.ev_night_charging_active
+        state: 'on'
+
+      # EV must be connected
+      - condition: template
+        value_template: >-
+          {{ states('sensor.zaptec_charging_station_charger_mode') in
+             ['connected_requesting', 'connected_charging', 'connected_finished'] }}
+
+    action:
+      - choose:
+          # Scenario 1: Start charging (not yet charging)
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ states('sensor.zaptec_charging_station_charger_mode') in
+                     ['connected_requesting', 'connected_finished'] }}
+            sequence:
+              # Battery priority gate — skip start if battery needs charging first
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity_id: input_boolean.ev_battery_priority
+                    state: 'off'
+                  - condition: template
+                    value_template: >-
+                      {% set hyst = states('input_number.sg_soc_hysteresis') | float(1) %}
+                      {% set target = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                      {{ states('sensor.battery_level') | float(0) >=
+                         [target + hyst, 100] | min }}
+              # Peak shaving guard — skip start if grid can't absorb EV minimum draw
+              # (prevents oscillation: peak shaving stops EV → night monitor restarts → repeat)
+              - condition: template
+                value_template: >-
+                  {% if is_state('input_boolean.peak_shaving_enabled', 'on') %}
+                    {% set raw_grid = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+                    {% set threshold = states('input_number.peak_shaving_grid_threshold') | float(2450) %}
+                    {% set grid_import = threshold if raw_grid in ['unavailable', 'unknown'] else raw_grid | float(0) %}
+                    {% set ev_min_w = states('input_number.ev_min_charging_current') | float(6) * 230 %}
+                    {{ grid_import < (threshold - ev_min_w) }}
+                  {% else %}
+                    true
+                  {% endif %}
+              # Start at minimum current — peak shaving will reduce battery
+              # charge power to make room and ramp EV up toward max as headroom allows.
+              - variables:
+                  ev_start_current: "{{ states('input_number.ev_min_charging_current') | float(6) | round(0) | int }}"
+              - service: number.set_value
+                target:
+                  entity_id: number.zaptec_charging_station_charger_max_current
+                data:
+                  value: "{{ ev_start_current }}"
+                continue_on_error: true
+              - delay:
+                  seconds: 2
+              - service: switch.turn_on
+                target:
+                  entity_id: switch.zaptec_charging_station_charging
+                continue_on_error: true
+              - service: system_log.write
+                data:
+                  message: >-
+                    [EV Night Charging] Started at {{ ev_start_current }}A.
+                    Grid: {{ states('sensor.ethernet_p1_dongel_pro_power_consumed') }}W,
+                    Battery SOC: {{ states('sensor.battery_level') }}%
+                  level: warning
+              # Wait for Zaptec to transition to connected_charging (~60s API latency).
+              # mode: single blocks 30s retriggers during this wait, preventing double-authorize.
+              - delay:
+                  seconds: 90
+              # Retry: verify charger actually started after API latency
+              - if:
+                  - condition: template
+                    value_template: "{{ states('sensor.zaptec_charging_station_charger_mode') != 'connected_charging' }}"
+                then:
+                  - service: switch.turn_on
+                    target:
+                      entity_id: switch.zaptec_charging_station_charging
+                    continue_on_error: true
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Night Charging] Charger didn't start after 90s
+                        (mode={{ states('sensor.zaptec_charging_station_charger_mode') }}), retrying switch.turn_on...
+                      level: warning
+
+          # Scenario 2 removed: peak shaving automation handles EV current
+          # adjustment (ramping up toward max_A as headroom allows) and
+          # reduction (when grid exceeds threshold). This prevents the two
+          # automations from fighting over the same EV current entity.
+
+  - id: ev_night_charging_stop
+    alias: "EV: Night charging stop"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - platform: time
+        at: input_datetime.ev_night_end_time
+
+      # Retry every 5 min after night window ends
+      # (covers: HA restart missed the exact end time, Zaptec API failure)
+      - platform: time_pattern
+        minutes: "/5"
+
+    condition:
+      # Only stop if night charging is enabled (don't kill surplus sessions)
+      - condition: state
+        entity_id: input_boolean.ev_night_charging_enabled
+        state: 'on'
+
+      # Night window must have ended (scopes retries to post-window only)
+      - condition: state
+        entity_id: binary_sensor.ev_night_charging_active
+        state: 'off'
+
+      # Limit retries to within 1 hour after night end (don't kill daytime surplus)
+      - condition: template
+        value_template: >-
+          {# Must align with in_time_window: if start == end (unconfigured),
+             fall back to default end of 06:00:00 #}
+          {% set raw_s = states('input_datetime.ev_night_start_time') %}
+          {% set raw_e = states('input_datetime.ev_night_end_time') %}
+          {% set s = raw_s if ':' in raw_s else '00:00:00' %}
+          {% set e = raw_e if ':' in raw_e else '06:00:00' %}
+          {% if s == e %}{% set e = '06:00:00' %}{% endif %}
+          {% set end_parts = e.split(':') %}
+          {% set end_min = end_parts[0] | int(6) * 60 + end_parts[1] | int(0) %}
+          {% set cutoff = end_min + 60 %}
+          {% set now_min = now().hour * 60 + now().minute %}
+          {# Handle midnight crossing (e.g., end at 23:30, cutoff wraps to 00:30) #}
+          {% if cutoff > 1440 %}
+            {{ now_min >= end_min or now_min < (cutoff - 1440) }}
+          {% else %}
+            {{ now_min >= end_min and now_min < cutoff }}
+          {% endif %}
+
+      # Don't kill an active surplus session (use stop_threshold, not start_threshold,
+      # to protect sessions in the hysteresis dead zone between start and stop)
+      - condition: not
+        conditions:
+          - condition: template
+            value_template: >-
+              {% from 'helpers.jinja' import in_time_window %}
+              {% set _t = now() %}
+              {% set surplus = states('sensor.ev_available_surplus_power') | float(0) %}
+              {% set stop = states('input_number.ev_surplus_stop_threshold') | float(600) %}
+              {% set surplus_ok = is_state('input_boolean.ev_surplus_charging_enabled', 'on') %}
+              {% set in_window = in_time_window('input_datetime.ev_surplus_start_time', 'input_datetime.ev_surplus_end_time', '08:00:00', '20:00:00') | trim == 'True' %}
+              {% set charging = is_state('sensor.zaptec_charging_station_charger_mode', 'connected_charging') %}
+              {{ surplus_ok and in_window and charging and surplus >= stop }}
+
+      - condition: template
+        value_template: >-
+          {{ states('sensor.zaptec_charging_station_charger_mode') in
+             ['connected_charging', 'connected_requesting', 'unavailable', 'unknown'] }}
+
+    action:
+      - service: switch.turn_off
+        target:
+          entity_id: switch.zaptec_charging_station_charging
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [EV Night Charging] Stopped night charging at {{ states('input_datetime.ev_night_end_time') }}.
+            Session energy: {{ states('sensor.zaptec_charging_station_session_total_charge') }} kWh
+          level: warning
+      # Retry: verify charger actually stopped after API latency
+      - delay:
+          seconds: 60
+      - if:
+          - condition: state
+            entity_id: sensor.zaptec_charging_station_charger_mode
+            state: 'connected_charging'
+        then:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.zaptec_charging_station_charging
+            continue_on_error: true
+          - service: system_log.write
+            data:
+              message: >-
+                [EV Night Charging] Charger didn't stop after 60s, retrying switch.turn_off...
+              level: warning
+
+  - id: ev_battery_priority_monitor
+    alias: "EV: Battery priority monitor (night)"
+    mode: single
+    max_exceeded: silent
+    description: >
+      During night charging window, if battery priority is enabled
+      and battery drops below target, pause EV charging to prioritize battery.
+    trigger:
+      - platform: time_pattern
+        minutes: "/5"
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.ev_battery_priority
+        state: 'on'
+      - condition: state
+        entity_id: binary_sensor.ev_night_charging_active
+        state: 'on'
+      - condition: template
+        value_template: >-
+          {{ states('sensor.zaptec_charging_station_charger_mode') in
+             ['connected_charging', 'connected_requesting', 'connected_finished'] }}
+
+    action:
+      - choose:
+          # Battery needs charging - pause EV
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set hyst = states('input_number.sg_soc_hysteresis') | float(1) %}
+                  {{ states('sensor.battery_level') | float(0) <
+                     states('input_number.sg_night_charge_target_soc') | float(100) - hyst }}
+              - condition: state
+                entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                state: 'Forced charge'
+            sequence:
+              - service: switch.turn_off
+                target:
+                  entity_id: switch.zaptec_charging_station_charging
+                continue_on_error: true
+              - service: system_log.write
+                data:
+                  message: >-
+                    [EV Night Charging] Paused EV charging - battery priority active.
+                    Battery SOC: {{ states('sensor.battery_level') }}%,
+                    Target: {{ states('input_number.sg_night_charge_target_soc') }}%
+                  level: warning
+
+          # Battery charged - resume EV at minimum current
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set hyst = states('input_number.sg_soc_hysteresis') | float(1) %}
+                  {% set target = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                  {{ states('sensor.battery_level') | float(0) >=
+                     [target + hyst, 100] | min }}
+              # EV must be connected and paused (or session ended but resumable)
+              - condition: template
+                value_template: >-
+                  {{ states('sensor.zaptec_charging_station_charger_mode') in
+                     ['connected_requesting', 'connected_finished']
+                     or is_state('switch.zaptec_charging_station_charging', 'off') }}
+            sequence:
+              - variables:
+                  ev_min_current: "{{ states('input_number.ev_min_charging_current') | float(6) | round(0) | int }}"
+              - service: number.set_value
+                target:
+                  entity_id: number.zaptec_charging_station_charger_max_current
+                data:
+                  value: "{{ ev_min_current }}"
+                continue_on_error: true
+              - delay:
+                  seconds: 2
+              - service: switch.turn_on
+                target:
+                  entity_id: switch.zaptec_charging_station_charging
+                continue_on_error: true
+              - service: system_log.write
+                data:
+                  message: >-
+                    [EV Night Charging] Resumed EV charging - battery target reached.
+                    Charging at {{ ev_min_current }}A.
+                    Battery SOC: {{ states('sensor.battery_level') }}%
+                  level: warning
+              # Wait for Zaptec to transition to connected_charging (~60s API latency).
+              # mode: single blocks retriggers during this wait, preventing double-authorize.
+              - delay:
+                  seconds: 90
+              # Retry: verify charger actually resumed after API latency
+              - if:
+                  - condition: template
+                    value_template: "{{ states('sensor.zaptec_charging_station_charger_mode') != 'connected_charging' }}"
+                then:
+                  - service: switch.turn_on
+                    target:
+                      entity_id: switch.zaptec_charging_station_charging
+                    continue_on_error: true
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [EV Night Charging] Charger didn't resume after 90s
+                        (mode={{ states('sensor.zaptec_charging_station_charger_mode') }}), retrying switch.turn_on...
+                      level: warning
+
+  - id: ev_surplus_charging_cleanup
+    alias: "EV: Surplus charging cleanup on disable"
+    mode: single
+    description: >
+      Safety net: when EV surplus charging is disabled while a surplus
+      session is active, stop the charger immediately so it doesn't
+      continue indefinitely with no automation to stop it.
+    trigger:
+      - platform: state
+        entity_id: input_boolean.ev_surplus_charging_enabled
+        to: 'off'
+    condition:
+      - condition: state
+        entity_id: sensor.zaptec_charging_station_charger_mode
+        state: 'connected_charging'
+      # Don't kill a night session — only surplus sessions
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.ev_night_charging_active
+            state: 'on'
+    action:
+      - service: switch.turn_off
+        target:
+          entity_id: switch.zaptec_charging_station_charging
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [EV Surplus Charging] Surplus charging disabled while EV was charging.
+            Stopped charger.
+          level: warning
+
+  - id: ev_night_charging_cleanup
+    alias: "EV: Night charging cleanup on disable"
+    mode: single
+    description: >
+      Safety net: when EV night charging is disabled while a night
+      session is active, stop the charger immediately so it doesn't
+      continue indefinitely with no automation to stop it.
+    trigger:
+      - platform: state
+        entity_id: input_boolean.ev_night_charging_enabled
+        to: 'off'
+    condition:
+      - condition: template
+        value_template: >-
+          {{ states('sensor.zaptec_charging_station_charger_mode') in
+             ['connected_charging', 'unavailable', 'unknown'] }}
+      # Don't kill an active surplus session — only night sessions
+      - condition: not
+        conditions:
+          - condition: template
+            value_template: >-
+              {% from 'helpers.jinja' import in_time_window %}
+              {% set surplus_ok = is_state('input_boolean.ev_surplus_charging_enabled', 'on') %}
+              {% set in_window = in_time_window('input_datetime.ev_surplus_start_time', 'input_datetime.ev_surplus_end_time', '08:00:00', '20:00:00') | trim == 'True' %}
+              {% set charging = is_state('sensor.zaptec_charging_station_charger_mode', 'connected_charging') %}
+              {% set surplus = states('sensor.ev_available_surplus_power') | float(0) %}
+              {% set stop = states('input_number.ev_surplus_stop_threshold') | float(600) %}
+              {{ surplus_ok and in_window and charging and surplus >= stop }}
+    action:
+      - service: switch.turn_off
+        target:
+          entity_id: switch.zaptec_charging_station_charging
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [EV Night Charging] Night charging disabled while EV was charging.
+            Stopped charger.
+          level: warning

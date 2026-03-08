@@ -1,0 +1,54 @@
+# =============================================================================
+# Home Assistant Scripts
+# =============================================================================
+
+export_zaptec_entities:
+  alias: "Export Zaptec Entity Names"
+  description: "Creates a persistent notification with all Zaptec entity names"
+  icon: mdi:export
+  mode: single
+  sequence:
+    - service: persistent_notification.create
+      data:
+        title: "Zaptec Entities Export"
+        notification_id: "zaptec_entities_export"
+        message: >-
+          ## All Zaptec Entities
+
+          ### Sensors (sensor.zaptec_*)
+          {% for state in states.sensor if 'zaptec' in state.entity_id %}
+          - `{{ state.entity_id }}` - {{ state.name }}
+            - State: {{ state.state }} {{ state.attributes.unit_of_measurement | default('') }}
+            - Device Class: {{ state.attributes.device_class | default('none') }}
+          {% endfor %}
+
+          ### Switches (switch.zaptec_*)
+          {% for state in states.switch if 'zaptec' in state.entity_id %}
+          - `{{ state.entity_id }}` - {{ state.name }}
+            - State: {{ state.state }}
+          {% endfor %}
+
+          ### Numbers (number.zaptec_*)
+          {% for state in states.number if 'zaptec' in state.entity_id %}
+          - `{{ state.entity_id }}` - {{ state.name }}
+            - Value: {{ state.state }} {{ state.attributes.unit_of_measurement | default('') }}
+            - Min: {{ state.attributes.min }}, Max: {{ state.attributes.max }}
+          {% endfor %}
+
+          ### Binary Sensors (binary_sensor.zaptec_*)
+          {% for state in states.binary_sensor if 'zaptec' in state.entity_id %}
+          - `{{ state.entity_id }}` - {{ state.name }}
+            - State: {{ state.state }}
+          {% endfor %}
+
+          ### Buttons (button.zaptec_*)
+          {% for state in states.button if 'zaptec' in state.entity_id %}
+          - `{{ state.entity_id }}` - {{ state.name }}
+          {% endfor %}
+
+          ---
+          **Instructions:**
+          1. Copy all the entity IDs above (the parts in backticks like `sensor.zaptec_...`)
+          2. Paste them in your conversation with Claude
+          3. Claude will update the configuration with the correct entity names
+          4. Close this notification after copying

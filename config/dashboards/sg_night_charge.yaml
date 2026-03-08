@@ -1,0 +1,264 @@
+title: Sungrow Night Charge
+views:
+  - title: Night Charge
+    path: night-charge
+    icon: mdi:battery-clock
+    cards:
+
+      - type: entities
+        title: Master + Steps
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.sg_night_charge_enabled
+            name: Enable night charge
+          - entity: input_boolean.sg_step_2100_enabled
+            name: Enable 21:00 step
+          - entity: input_boolean.sg_step_0000_enabled
+            name: Enable 00:00 step
+
+      - type: entities
+        title: Charge Limit (Optional)
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.sg_night_charge_limit_enabled
+            name: Enable SOC limit
+          - entity: input_boolean.sg_night_charge_smart_mode
+            name: Smart mode (Solcast forecast)
+          - entity: input_number.sg_night_charge_target_soc
+            name: Target SOC (%)
+          - entity: input_number.sg_min_charge_by_0600
+            name: Min charge by 06:00 (%)
+          - entity: input_number.sg_solar_forecast_confidence
+            name: Solar forecast confidence (%)
+          - entity: input_number.sg_solar_abundance_threshold
+            name: Solar abundance skip (%)
+          - entity: input_number.sg_expected_daily_consumption
+            name: Expected daily consumption (kWh)
+          - entity: input_number.sg_battery_capacity
+            name: Battery capacity (kWh)
+          - entity: sensor.battery_level
+            name: Current battery level
+          - entity: sensor.solcast_pv_forecast_forecast_today
+            name: Today's forecast (kWh)
+          - entity: sensor.solcast_pv_forecast_forecast_remaining_today
+            name: Remaining today (kWh)
+          - entity: sensor.solcast_pv_forecast_forecast_tomorrow
+            name: Tomorrow's forecast (kWh)
+          - entity: sensor.sg_usable_solar_tomorrow
+            name: Usable solar tomorrow (kWh)
+          - entity: sensor.sg_night_charge_limit_status
+            name: Status
+
+      - type: entities
+        title: Hysteresis Settings
+        show_header_toggle: false
+        entities:
+          - entity: input_number.sg_soc_hysteresis
+            name: SOC limit hysteresis (±%)
+          - type: section
+            label: "Info: Prevents rapid on/off cycling"
+
+      - type: entities
+        title: Auto Skip to Self-Consumption
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.sg_night_charge_skip_enabled
+            name: "Enable auto skip (stay in self-consumption when abundant)"
+          - type: section
+            label: "When to Skip Charging"
+          - entity: input_number.sg_skip_high_soc_threshold
+            name: "If battery above this % → use low threshold"
+          - entity: input_number.sg_skip_coverage_high_soc
+            name: "  ↳ Coverage % needed to skip (high SOC)"
+          - entity: input_number.sg_skip_low_soc_threshold
+            name: "If battery below this % → use high threshold"
+          - entity: input_number.sg_skip_coverage_low_soc
+            name: "  ↳ Coverage % needed to skip (low SOC)"
+          - entity: input_number.sg_skip_coverage_threshold
+            name: "Coverage % needed to skip (mid SOC)"
+          - type: section
+            label: "Current Status"
+          - entity: sensor.sg_night_charge_skip_decision
+            name: Decision
+          - entity: sensor.sg_morning_soc_estimate
+            name: Estimated morning SOC (%)
+          - entity: sensor.sg_available_energy_tomorrow
+            name: Available energy tomorrow (kWh)
+          - entity: sensor.sg_overnight_consumption_weighted_average
+            name: Estimated overnight use
+          - entity: input_number.sg_household_night_power
+            name: Household night power (W)
+          - entity: input_number.sg_expected_overnight_consumption
+            name: Manual override kWh (0 = auto)
+
+      - type: entities
+        title: Schedule (times)
+        entities:
+          - entity: input_datetime.sg_time_start_p1
+            name: Start (P1)
+          - entity: input_datetime.sg_time_p2
+            name: Slow (P2)
+
+      - type: entities
+        title: Setpoints
+        entities:
+          - entity: input_number.sg_p1_total_w
+            name: P1 total (W @ start)
+          - entity: input_number.sg_p2_total_w
+            name: P2 total (W @ slow)
+
+      - type: entities
+        title: Peak Shaving
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.peak_shaving_enabled
+            name: Enable peak shaving
+          - entity: input_number.peak_shaving_grid_threshold
+            name: Grid import limit (W)
+          - entity: input_select.peak_shaving_priority
+            name: Charging priority (protect)
+          - type: section
+            label: "Daytime Discharge"
+          - entity: input_boolean.daytime_discharge_enabled
+            name: Enable daytime discharge
+          - entity: input_number.discharge_min_soc
+            name: Min battery SOC (%)
+          - type: section
+            label: "Quarter-Hour Budget Mode"
+          - entity: input_boolean.peak_shaving_15min_mode
+            name: Enable quarter-hour budget mode
+          - entity: sensor.grid_import_quarter_hour_average
+            name: Quarter-hour avg (W)
+          - entity: sensor.capacity_tariff_budget
+            name: Budget headroom (W)
+          - type: section
+            label: "Grid-assist Mode"
+          - entity: input_boolean.grid_assist_mode_enabled
+            name: Enable grid-assist mode
+          - entity: sensor.grid_assist_status
+            name: Grid-assist status
+          - type: section
+            label: "Status"
+          - entity: sensor.peak_shaving_status
+            name: Status
+          - entity: sensor.ethernet_p1_dongel_pro_power_consumed
+            name: Current grid import (W)
+
+      - type: entities
+        title: 06:00 Action
+        entities:
+          - entity: input_select.sg_0600_action
+            name: Choose end action (fixed 06:00)
+          - entity: sensor.sg_06_00_planned_action
+            name: Planned at 06:00
+
+      - type: grid
+        title: Test Triggers
+        columns: 2
+        cards:
+          - type: button
+            name: ▶ Test 21:00 (P1)
+            icon: mdi:play
+            tap_action:
+              action: perform-action
+              perform_action: script.turn_on
+              target:
+                entity_id: script.sg_test_start_p1
+
+          - type: button
+            name: ▶ Test 00:00 (P2)
+            icon: mdi:play
+            tap_action:
+              action: perform-action
+              perform_action: script.turn_on
+              target:
+                entity_id: script.sg_test_slow_p2
+
+          - type: button
+            name: ▶ Test 06:00 (uses dropdown)
+            icon: mdi:play
+            tap_action:
+              action: perform-action
+              perform_action: script.turn_on
+              target:
+                entity_id: script.sg_test_0600
+
+          - type: button
+            name: ▶ Test SOC Limit
+            icon: mdi:battery-check
+            tap_action:
+              action: perform-action
+              perform_action: script.turn_on
+              target:
+                entity_id: script.sg_test_soc_limit
+
+          - type: button
+            name: ▶ Test Smart Calc
+            icon: mdi:calculator
+            tap_action:
+              action: perform-action
+              perform_action: script.turn_on
+              target:
+                entity_id: script.sg_test_smart_calc
+
+      - type: entities
+        title: Live Status (command helpers)
+        entities:
+          - input_select.set_sg_ems_mode
+          - input_select.set_sg_battery_forced_charge_discharge_cmd
+          - input_number.set_sg_forced_charge_discharge_power
+
+      - type: entities
+        title: EV Surplus Charging
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.ev_surplus_charging_enabled
+            name: Enable EV surplus charging
+          - entity: input_boolean.ev_night_charging_enabled
+            name: Enable EV night charging
+          - entity: input_boolean.ev_battery_priority
+            name: Battery priority (night)
+          - type: section
+            label: "Status"
+          - entity: sensor.ev_charging_status
+            name: Charging status
+          - entity: binary_sensor.ev_night_charging_active
+            name: Night window active
+          - entity: binary_sensor.ev_surplus_charging_conditions_met
+            name: Surplus conditions met
+          - entity: sensor.ev_optimal_charging_current
+            name: Optimal current (A)
+          - entity: number.zaptec_charging_station_charger_max_current
+            name: Current setting (A)
+          - entity: sensor.ev_available_surplus_power
+            name: Available surplus
+          - entity: sensor.zaptec_charging_station_charge_power
+            name: EV charging power
+          - entity: sensor.zaptec_charging_station_session_total_charge
+            name: Session energy
+          - type: section
+            label: "Settings"
+          - entity: input_number.ev_surplus_start_threshold
+            name: Start threshold (W)
+          - entity: input_number.ev_surplus_stop_threshold
+            name: Stop threshold (W)
+          - entity: input_number.ev_surplus_margin
+            name: Surplus margin (W)
+          - entity: input_number.ev_min_charging_current
+            name: Min current (A)
+          - entity: input_number.ev_max_charging_current
+            name: Max current (A)
+          - entity: input_number.ev_battery_min_soc_for_ev
+            name: Min battery SOC for EV (%)
+          - type: section
+            label: "Surplus Schedule"
+          - entity: input_datetime.ev_surplus_start_time
+            name: Surplus start
+          - entity: input_datetime.ev_surplus_end_time
+            name: Surplus end
+          - type: section
+            label: "Night Schedule"
+          - entity: input_datetime.ev_night_start_time
+            name: Night start
+          - entity: input_datetime.ev_night_end_time
+            name: Night end

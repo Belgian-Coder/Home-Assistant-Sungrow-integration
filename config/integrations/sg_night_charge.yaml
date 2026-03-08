@@ -1,0 +1,1166 @@
+# === Helpers ===
+input_boolean:
+  sg_night_charge_enabled:
+    name: SG Night charge – master enable
+    icon: mdi:toggle-switch
+  sg_step_2100_enabled:
+    name: Step 21:00 enabled
+    icon: mdi:clock-time-nine
+  sg_step_0000_enabled:
+    name: Step 00:00 enabled
+    icon: mdi:clock-time-twelve
+  sg_night_charge_limit_enabled:
+    name: SG Night charge limit enabled
+    icon: mdi:battery-arrow-up
+  sg_night_charge_smart_mode:
+    name: SG Smart SOC calculation (Solcast)
+    icon: mdi:solar-power-variant
+  sg_night_charge_skip_enabled:
+    name: Enable intelligent skip logic
+    icon: mdi:skip-forward
+
+input_datetime:
+  sg_time_start_p1:
+    name: Time P1 (21:00 default)
+    has_date: false
+    has_time: true
+  sg_time_p2:
+    name: Time P2 (00:00 default)
+    has_date: false
+    has_time: true
+
+input_number:
+  sg_p1_total_w:
+    name: P1 total power (W) @ start
+    min: 0
+    max: 5000
+    step: 100
+    unit_of_measurement: "W"
+    icon: mdi:flash
+  sg_p2_total_w:
+    name: P2 total power (W) @ slow
+    min: 0
+    max: 5000
+    step: 100
+    unit_of_measurement: "W"
+    icon: mdi:flash
+  sg_night_charge_target_soc:
+    name: Night charge target SoC (%)
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-charging-80
+  sg_min_charge_by_0600:
+    name: Min charge by 06:00 (%)
+    min: 0
+    max: 90
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-arrow-up-outline
+  sg_solar_forecast_confidence:
+    name: Solar forecast confidence (%)
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:weather-sunny-alert
+  sg_solar_abundance_threshold:
+    name: Solar abundance skip threshold (%)
+    min: 100
+    max: 300
+    step: 10
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:white-balance-sunny
+  sg_soc_hysteresis:
+    name: SOC limit hysteresis (±%)
+    min: 0
+    max: 5
+    step: 0.5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:arrow-expand-horizontal
+  sg_skip_coverage_threshold:
+    name: Skip threshold (% coverage)
+    min: 100
+    max: 300
+    step: 10
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:percent
+  sg_expected_overnight_consumption:
+    name: Overnight consumption override (kWh, 0 = auto)
+    min: 0
+    max: 50
+    step: 0.5
+    unit_of_measurement: "kWh"
+    mode: slider
+    icon: mdi:home-battery-outline
+  sg_household_night_power:
+    name: Household night power (W)
+    min: 0
+    max: 2000
+    step: 50
+    unit_of_measurement: "W"
+    mode: slider
+    icon: mdi:home-lightbulb-outline
+  sg_expected_daily_consumption:
+    name: Expected daily consumption (kWh)
+    min: 0
+    max: 50
+    step: 0.5
+    unit_of_measurement: "kWh"
+    mode: slider
+    icon: mdi:home-lightning-bolt
+  sg_battery_capacity:
+    name: Battery capacity (kWh)
+    min: 5
+    max: 30
+    step: 0.1
+    unit_of_measurement: "kWh"
+    mode: slider
+    icon: mdi:battery
+  sg_skip_high_soc_threshold:
+    name: High SOC threshold (%)
+    min: 0
+    max: 95
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-high
+  sg_skip_low_soc_threshold:
+    name: Low SOC threshold (%)
+    min: 0
+    max: 60
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-low
+  sg_skip_coverage_high_soc:
+    name: Coverage for high SOC (%)
+    min: 50
+    max: 150
+    step: 10
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-charging-high
+  sg_skip_coverage_low_soc:
+    name: Coverage for low SOC (%)
+    min: 150
+    max: 300
+    step: 10
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery-charging-low
+
+input_select:
+  sg_0600_action:
+    name: 06:00 action
+    options:
+      - "Self-consumption"
+      - "Forced mode: Stop (default)"
+    icon: mdi:swap-horizontal
+
+# === Test scripts (buttons call these; they fire the sg_test event) ===
+script:
+  sg_test_start_p1:
+    alias: "Test ▶ 21:00 branch (P1)"
+    mode: single
+    sequence:
+      - event: sg_test
+        event_data: { id: start_p1 }
+
+  sg_test_slow_p2:
+    alias: "Test ▶ 00:00 branch (P2)"
+    mode: single
+    sequence:
+      - event: sg_test
+        event_data: { id: slow_p2 }
+
+  sg_test_0600:
+    alias: "Test ▶ 06:00 (uses dropdown)"
+    mode: single
+    sequence:
+      - event: sg_test
+        event_data: { id: six_oclock }
+
+  sg_test_soc_limit:
+    alias: "Test ▶ SOC Limit Monitor"
+    mode: single
+    sequence:
+      - service: automation.trigger
+        target:
+          entity_id: automation.sungrow_night_charge_soc_limit_monitor
+
+  sg_test_smart_calc:
+    alias: "Test ▶ Smart SOC Calculation"
+    mode: single
+    sequence:
+      - service: automation.trigger
+        target:
+          entity_id: automation.sungrow_smart_soc_calculation
+        data:
+          skip_condition: true
+
+# === Automation ===
+automation:
+  - id: sg_forced_charge_p1_then_p2_then_0600_selectable
+    alias: "Sungrow: P1 → P2 → 06:00 (self OR forced stop)"
+    mode: single
+    description: >
+      21:00 → Forced charge @ P1 (slider), 00:00 → Forced charge @ P2 (slider).
+      06:00 is a single function that picks Self-consumption OR Forced mode + Stop
+      based on input_select.sg_0600_action. Includes script-based test triggers.
+
+    trigger:
+      - platform: time
+        at: input_datetime.sg_time_start_p1
+        id: start_p1
+      - platform: time
+        at: input_datetime.sg_time_p2
+        id: slow_p2
+      - platform: time
+        at: "06:00:00"
+        id: six_oclock
+
+      # Test events
+      - platform: event
+        event_type: sg_test
+        event_data: { id: start_p1 }
+      - platform: event
+        event_type: sg_test
+        event_data: { id: slow_p2 }
+      - platform: event
+        event_type: sg_test
+        event_data: { id: six_oclock }
+      - platform: event
+        event_type: sg_test
+        event_data: { id: self_consumption }
+      - platform: event
+        event_type: sg_test
+        event_data: { id: forced_stop }
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        state: "on"
+
+    variables:
+      trig: >-
+        {% if trigger is defined and trigger.platform == 'event' and trigger.event and trigger.event.data.id is defined %}
+          {{ trigger.event.data.id }}
+        {% elif trigger is defined and trigger.id is defined %}
+          {{ trigger.id }}
+        {% else %}
+          unknown
+        {% endif %}
+
+      step_2100_on: "{{ is_state('input_boolean.sg_step_2100_enabled','on') }}"
+      step_0000_on: "{{ is_state('input_boolean.sg_step_0000_enabled','on') }}"
+
+      p1_total: "{{ states('input_number.sg_p1_total_w') | float(2000) | int }}"
+      p2_total: "{{ states('input_number.sg_p2_total_w') | float(1200) | int }}"
+
+      # Grid-aware power clamping (prevents exceeding capacity tariff threshold)
+      peak_shaving_on: "{{ is_state('input_boolean.peak_shaving_enabled', 'on') }}"
+      grid_threshold: "{{ states('input_number.peak_shaving_grid_threshold') | float(2450) }}"
+      grid_import: >-
+        {% set raw = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+        {{ grid_threshold if raw in ['unavailable', 'unknown'] else raw | float(0) }}
+      # Reserve headroom for EV when night charging is about to start
+      ev_night_on: "{{ is_state('input_boolean.ev_night_charging_enabled', 'on') }}"
+      ev_connected_waiting: "{{ states('sensor.zaptec_charging_station_charger_mode') in ['connected_requesting', 'connected_finished'] }}"
+      ev_reserve_w: >-
+        {% from 'helpers.jinja' import in_time_window %}
+        {% if ev_night_on and ev_connected_waiting and peak_shaving_on %}
+          {% set in_window = in_time_window('input_datetime.ev_night_start_time', 'input_datetime.ev_night_end_time', '00:00:00', '06:00:00') | trim == 'True' %}
+          {{ (states('input_number.ev_min_charging_current') | float(6) * 230) | int if in_window else 0 }}
+        {% else %}
+          0
+        {% endif %}
+      # SOC limit check variables
+      limit_enabled: "{{ is_state('input_boolean.sg_night_charge_limit_enabled','on') }}"
+      current_soc: "{{ states('sensor.battery_level') | float(0) }}"
+      target_soc: "{{ states('input_number.sg_night_charge_target_soc') | float(100) }}"
+      hysteresis: "{{ states('input_number.sg_soc_hysteresis') | float(1) }}"
+      limit_reached_lower: "{{ limit_enabled and (current_soc >= (target_soc - hysteresis)) }}"
+
+      # Robust 06:00 choice:
+      sel_0600: "{{ states('input_select.sg_0600_action') }}"
+      # True when dropdown contains 'forced' (case-insensitive), else false
+      end_forced_stop: "{{ 'forced' in (sel_0600 | lower) or trig == 'forced_stop' }}"
+      # If test forces self_consumption, override:
+      end_self_consumption: "{{ trig == 'self_consumption' }}"
+      # Final decision:
+      end_use_forced_stop: "{{ end_forced_stop and not end_self_consumption }}"
+
+    action:
+      - choose:
+
+          # 21:00 — Forced mode + Forced charge @ P1
+          - conditions: "{{ trig == 'start_p1' and step_2100_on }}"
+            sequence:
+              # Check if we should skip charging entirely due to abundance
+              - if:
+                  - condition: template
+                    value_template: "{{ is_state('sensor.sg_night_charge_skip_decision', 'skip_charging') }}"
+                then:
+                  # Skip charging, set to self-consumption mode
+                  - service: input_select.select_option
+                    data:
+                      entity_id: input_select.set_sg_ems_mode
+                      option: "Self-consumption mode (default)"
+                  - delay:
+                      milliseconds: 500
+                  - service: input_select.select_option
+                    data:
+                      entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                      option: "Stop (default)"
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [Sungrow Night Charge Skipped] Night charging skipped due to abundance. Coverage:
+                        {{ state_attr('sensor.sg_night_charge_skip_decision', 'coverage_percentage') }}%,
+                        Available tomorrow: {{ state_attr('sensor.sg_night_charge_skip_decision', 'available_energy_tomorrow') }} kWh.
+                        Staying in self-consumption mode.
+                      level: warning
+                else:
+                  # If smart mode is on, brief wait for Smart SOC calculation
+                  # (forecast already fresh from 20:30, calc is near-instant)
+                  - if:
+                      - condition: state
+                        entity_id: input_boolean.sg_night_charge_smart_mode
+                        state: 'on'
+                    then:
+                      - delay:
+                          seconds: 15
+                  # Check if SOC limit already reached — read fresh values
+                  # (target_soc may have been updated by Smart SOC during the wait)
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {% set limit_on = is_state('input_boolean.sg_night_charge_limit_enabled', 'on') %}
+                          {% set soc = states('sensor.battery_level') | float(0) %}
+                          {% set target = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                          {{ limit_on and soc >= target }}
+                    then:
+                      # If target is 0 (manual override), set self-consumption so
+                      # battery powers household overnight instead of idling
+                      - if:
+                          - condition: template
+                            value_template: "{{ states('input_number.sg_night_charge_target_soc') | float(100) <= 0 }}"
+                        then:
+                          - service: input_select.select_option
+                            data:
+                              entity_id: input_select.set_sg_ems_mode
+                              option: "Self-consumption mode (default)"
+                          - delay:
+                              milliseconds: 500
+                          - service: input_select.select_option
+                            data:
+                              entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                              option: "Stop (default)"
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            {% if states('input_number.sg_night_charge_target_soc') | float(100) <= 0 %}
+                            [Sungrow P1 Skipped] P1 (21:00) skipped: target SOC is 0% (manual override).
+                            Battery set to self-consumption to power household overnight.
+                            {% else %}
+                            [Sungrow P1 Skipped] P1 (21:00) skipped: SOC limit already reached
+                            ({{ states('sensor.battery_level') }}% >= {{ states('input_number.sg_night_charge_target_soc') }}% target).
+                            {% endif %}
+                          level: warning
+                    else:
+                      # Normal P1 charging sequence
+                      # First, log the raw slider states for diagnostics
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [Sungrow P1 Diagnostics] P1 slider diagnostics:
+                            Raw P1 slider state = {{ states('input_number.sg_p1_total_w') }},
+                            Raw P2 slider state = {{ states('input_number.sg_p2_total_w') }},
+                            Calculated p1_total = {{ p1_total }},
+                            Calculated p2_total = {{ p2_total }}
+                          level: warning
+
+                      - service: input_select.select_option
+                        data:
+                          entity_id: input_select.set_sg_ems_mode
+                          option: "Forced mode"
+                      - delay:
+                          milliseconds: 500
+                      - service: input_select.select_option
+                        data:
+                          entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                          option: "Forced charge"
+                      - delay:
+                          milliseconds: 500
+                      # Re-read grid NOW (stale after smart mode delay + Modbus commands)
+                      - variables:
+                          p1_fresh_safe: >-
+                            {% if is_state('input_boolean.peak_shaving_enabled', 'on') %}
+                              {% set raw_grid = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+                              {% set grid_thr = states('input_number.peak_shaving_grid_threshold') | float(2450) %}
+                              {% set grid = grid_thr if raw_grid in ['unavailable', 'unknown'] else raw_grid | float(0) %}
+                              {% set headroom = (grid_thr - grid - (ev_reserve_w | float(0))) | int %}
+                              {{ [0, [p1_total | int, headroom] | min] | max | int }}
+                            {% else %}
+                              {{ p1_total | int }}
+                            {% endif %}
+                      - service: input_number.set_value
+                        target:
+                          entity_id: input_number.set_sg_forced_charge_discharge_power
+                        data:
+                          value: "{{ p1_fresh_safe }}"
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [Sungrow Night Charge] 21:00 (P1) triggered: EMS=Forced mode, Cmd=Forced charge,
+                            Power={{ p1_fresh_safe }}W
+                            {% if peak_shaving_on and (p1_fresh_safe | int) < (p1_total | int) %}
+                            (grid-clamped from {{ p1_total }}W, fresh grid={{ states('sensor.ethernet_p1_dongel_pro_power_consumed') }}W)
+                            {% endif %}
+                          level: warning
+
+          # 00:00 — Keep Forced mode + Forced charge @ P2
+          - conditions: "{{ trig == 'slow_p2' and step_0000_on }}"
+            sequence:
+              # Check if we should skip charging entirely due to abundance
+              - if:
+                  - condition: template
+                    value_template: "{{ is_state('sensor.sg_night_charge_skip_decision', 'skip_charging') }}"
+                then:
+                  # Skip charging, stay in self-consumption mode
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [Sungrow P2 Skipped] P2 (00:00) skipped due to abundance decision at 21:00. Coverage:
+                        {{ state_attr('sensor.sg_night_charge_skip_decision', 'coverage_percentage') }}%,
+                        Available tomorrow: {{ state_attr('sensor.sg_night_charge_skip_decision', 'available_energy_tomorrow') }} kWh.
+                        Remaining in self-consumption mode.
+                      level: warning
+                else:
+                  # Check if SOC limit already reached — read fresh values
+                  # (consistent with P1 which also reads fresh after smart mode wait)
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {% set limit_on = is_state('input_boolean.sg_night_charge_limit_enabled', 'on') %}
+                          {% set soc = states('sensor.battery_level') | float(0) %}
+                          {% set target = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                          {{ limit_on and soc >= target }}
+                    then:
+                      # If target is 0 (manual override), set self-consumption so
+                      # battery powers household overnight instead of idling
+                      - if:
+                          - condition: template
+                            value_template: "{{ states('input_number.sg_night_charge_target_soc') | float(100) <= 0 }}"
+                        then:
+                          - service: input_select.select_option
+                            data:
+                              entity_id: input_select.set_sg_ems_mode
+                              option: "Self-consumption mode (default)"
+                          - delay:
+                              milliseconds: 500
+                          - service: input_select.select_option
+                            data:
+                              entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                              option: "Stop (default)"
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            {% if states('input_number.sg_night_charge_target_soc') | float(100) <= 0 %}
+                            [Sungrow P2 Skipped] P2 (00:00) skipped: target SOC is 0% (manual override).
+                            Battery set to self-consumption to power household overnight.
+                            {% else %}
+                            [Sungrow P2 Skipped] P2 (00:00) skipped: SOC limit already reached
+                            ({{ states('sensor.battery_level') }}% >= {{ states('input_number.sg_night_charge_target_soc') }}% target).
+                            {% endif %}
+                          level: warning
+                    else:
+                      # Normal P2 charging sequence
+                      # First, log the raw slider states for diagnostics
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [Sungrow P2 Diagnostics] P2 slider diagnostics:
+                            Raw P2 slider state = {{ states('input_number.sg_p2_total_w') }},
+                            Raw P1 slider state = {{ states('input_number.sg_p1_total_w') }},
+                            Calculated p2_total = {{ p2_total }},
+                            Calculated p1_total = {{ p1_total }}
+                          level: warning
+
+                      - service: input_select.select_option
+                        data:
+                          entity_id: input_select.set_sg_ems_mode
+                          option: "Forced mode"
+                      - delay:
+                          milliseconds: 500
+                      - service: input_select.select_option
+                        data:
+                          entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                          option: "Forced charge"
+                      - delay:
+                          milliseconds: 500
+                      # Re-read grid NOW (stale from trigger time)
+                      - variables:
+                          p2_fresh_safe: >-
+                            {% if is_state('input_boolean.peak_shaving_enabled', 'on') %}
+                              {% set raw_grid = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+                              {% set grid_thr = states('input_number.peak_shaving_grid_threshold') | float(2450) %}
+                              {% set grid = grid_thr if raw_grid in ['unavailable', 'unknown'] else raw_grid | float(0) %}
+                              {% set headroom = (grid_thr - grid - (ev_reserve_w | float(0))) | int %}
+                              {{ [0, [p2_total | int, headroom] | min] | max | int }}
+                            {% else %}
+                              {{ p2_total | int }}
+                            {% endif %}
+                      - service: input_number.set_value
+                        target:
+                          entity_id: input_number.set_sg_forced_charge_discharge_power
+                        data:
+                          value: "{{ p2_fresh_safe }}"
+                      - service: system_log.write
+                        data:
+                          message: >-
+                            [Sungrow Night Charge] 00:00 (P2) triggered: EMS=Forced mode, Cmd=Forced charge,
+                            Power={{ p2_fresh_safe }}W
+                            {% if peak_shaving_on and (p2_fresh_safe | int) < (p2_total | int) %}
+                            (grid-clamped from {{ p2_total }}W, fresh grid={{ states('sensor.ethernet_p1_dongel_pro_power_consumed') }}W)
+                            {% endif %}
+                          level: warning
+
+          # 06:00 — Always runs (cleanup must not be skipped; step toggle only gates P1/P2)
+          - conditions: "{{ trig in ['six_oclock','self_consumption','forced_stop'] }}"
+            sequence:
+              # Log if SOC limit was active and reached
+              - if:
+                  - condition: template
+                    value_template: "{{ limit_reached_lower }}"
+                then:
+                  - service: system_log.write
+                    data:
+                      message: >-
+                        [Sungrow 06:00] SOC limit was active. SOC {{ current_soc }}% (target {{ target_soc }}%, band {{ (target_soc | float - hysteresis | float) | round(0) }}-{{ [target_soc | float + hysteresis | float, 100] | min | round(0) }}%).
+                      level: warning
+
+              # EMS mode (templated)
+              - service: input_select.select_option
+                data:
+                  entity_id: input_select.set_sg_ems_mode
+                  option: "{{ 'Forced mode' if end_use_forced_stop else 'Self-consumption mode (default)' }}"
+              - delay:
+                  milliseconds: 500
+              # Battery command: always Stop (in self-consumption it has no effect, in forced mode it idles the battery)
+              - service: input_select.select_option
+                data:
+                  entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                  option: "Stop (default)"
+              # Optional: write a trace to logbook for post-mortem
+              - service: system_log.write
+                data:
+                  message: "[Sungrow 06:00] Applied {{ 'Forced mode + Stop' if end_use_forced_stop else 'Self-consumption + Stop' }} (sel='{{ sel_0600 }}')"
+                  level: warning
+
+  - id: sg_night_charge_soc_limit_monitor
+    alias: "Sungrow: Night charge SOC thermostat"
+    mode: single
+    max_exceeded: silent
+    description: >
+      SOC limit monitor during night charging window (21:00-06:00).
+      SOC thermostat for the night window: charges when SOC drops
+      below target, stops when SOC reaches target (Forced mode + Stop
+      to preserve SOC). Does NOT use self-consumption to avoid
+      wasting battery cycles on grid-charged energy.
+
+    trigger:
+      - platform: time_pattern
+        minutes: "*"
+        seconds: "/30"
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        state: "on"
+
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_limit_enabled
+        state: "on"
+
+      # Only act during night charging window (sg_time_start_p1 to 06:00)
+      - condition: template
+        value_template: >-
+          {% from 'helpers.jinja' import safe_time %}
+          {% set start_t = safe_time('input_datetime.sg_time_start_p1', '21:00:00') %}
+          {% set now_t = now().strftime('%H:%M:%S') %}
+          {% if start_t < '06:00:00' %}
+            {{ now_t >= start_t and now_t < '06:00:00' }}
+          {% else %}
+            {{ now_t >= start_t or now_t < '06:00:00' }}
+          {% endif %}
+
+    action:
+      - choose:
+          # ── SOC reached target → idle (Forced mode + Stop) ──
+          # Go directly to idle to preserve SOC. Do NOT use self-consumption
+          # (that would discharge the battery to power household, wasting
+          # a battery cycle on energy we just charged from the grid).
+          - conditions:
+              - condition: state
+                entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                state: "Forced charge"
+              - condition: template
+                value_template: >-
+                  {% set current_soc = states('sensor.battery_level') | float(0) %}
+                  {% set target_soc = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                  {% set hysteresis = states('input_number.sg_soc_hysteresis') | float(1) %}
+                  {{ target_soc > 0 and current_soc >= [target_soc + hysteresis, 100] | min }}
+            sequence:
+              - service: input_select.select_option
+                data:
+                  entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                  option: "Stop (default)"
+              - service: system_log.write
+                data:
+                  message: >-
+                    [Sungrow SOC Limit] SOC {{ states('sensor.battery_level') }}% >=
+                    {{ states('input_number.sg_night_charge_target_soc') }}% target.
+                    Stopped charging (Forced mode + Stop). Battery preserved for tomorrow.
+                  level: warning
+
+          # ── SOC dropped below target → resume charging ──
+          # Handles the case where P1/P2 was skipped (SOC was above target
+          # at trigger time) but SOC subsequently dropped below target due
+          # to self-consumption. Also handles SOC drifting below target
+          # after thermostat stopped charging (e.g. inverter self-discharge).
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ not is_state('input_select.set_sg_battery_forced_charge_discharge_cmd', 'Forced charge') }}
+              - condition: template
+                value_template: >-
+                  {% set current_soc = states('sensor.battery_level') | float(0) %}
+                  {% set target_soc = states('input_number.sg_night_charge_target_soc') | float(100) %}
+                  {% set hysteresis = states('input_number.sg_soc_hysteresis') | float(1) %}
+                  {{ target_soc > 0 and current_soc < target_soc - hysteresis }}
+              # Don't override an abundance skip decision
+              - condition: template
+                value_template: >-
+                  {{ not is_state('sensor.sg_night_charge_skip_decision', 'skip_charging') }}
+            sequence:
+              - service: input_select.select_option
+                data:
+                  entity_id: input_select.set_sg_ems_mode
+                  option: "Forced mode"
+              - delay:
+                  milliseconds: 500
+              - service: input_select.select_option
+                data:
+                  entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                  option: "Forced charge"
+              - delay:
+                  milliseconds: 500
+              - variables:
+                  charge_power: >-
+                    {% from 'helpers.jinja' import battery_max_for_schedule %}
+                    {% set max_w = battery_max_for_schedule() | float(0) %}
+                    {% if max_w <= 0 %}
+                      {{ states('input_number.sg_p2_total_w') | float(1200) }}
+                    {% elif is_state('input_boolean.peak_shaving_enabled', 'on') %}
+                      {% set raw_grid = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+                      {% set grid_thr = states('input_number.peak_shaving_grid_threshold') | float(2450) %}
+                      {% set grid = grid_thr if raw_grid in ['unavailable', 'unknown'] else raw_grid | float(0) %}
+                      {% set headroom = (grid_thr - grid) | int %}
+                      {{ [0, [max_w | int, headroom] | min] | max | int }}
+                    {% else %}
+                      {{ max_w | int }}
+                    {% endif %}
+              - service: input_number.set_value
+                target:
+                  entity_id: input_number.set_sg_forced_charge_discharge_power
+                data:
+                  value: "{{ charge_power }}"
+              - service: system_log.write
+                data:
+                  message: >-
+                    [Sungrow SOC Limit] SOC {{ states('sensor.battery_level') }}% dropped below
+                    {{ states('input_number.sg_night_charge_target_soc') }}% target.
+                    Resumed charging at {{ charge_power }}W (Forced mode + Forced charge).
+                  level: warning
+
+  - id: sg_solcast_forecast_update
+    alias: "Sungrow: Solcast forecast update"
+    mode: single
+    description: >
+      Updates Solcast forecast data ahead of Smart SOC calculations.
+      Runs at 20:30 (before P1/21:00 SOC calc) and 00:05 (before
+      midnight 00:10 recalculation).
+
+    trigger:
+      - platform: time
+        at: "20:30:00"
+        id: evening
+      - platform: time
+        at: "00:05:00"
+        id: midnight
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_limit_enabled
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_smart_mode
+        state: "on"
+
+    action:
+      - service: solcast_solar.update_forecasts
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [Sungrow Smart SOC] Solcast forecast checkpoint ({{ trigger.id }}).
+            {% if now().hour < 6 %}Today{% else %}Tomorrow{% endif %}: {% if now().hour < 6 %}{{ states('sensor.solcast_pv_forecast_forecast_today') }}{% else %}{{ states('sensor.solcast_pv_forecast_forecast_tomorrow') }}{% endif %} kWh.
+          level: warning
+
+  - id: sg_smart_soc_calculation
+    alias: "Sungrow: Smart SOC calculation"
+    mode: single
+    description: >
+      Calculates optimal target SOC based on solar forecast and consumption.
+      Runs at P1 start (21:00) using the 20:30 forecast, and again at
+      00:10 using the 00:05 midnight forecast refresh for mid-night
+      adjustment. Also recalculates when smart mode toggle is enabled.
+      Formula: energy_gap = max(0, consumption - usable_solar), target = gap / capacity * 100, floored at min_charge. Sets target to min_charge when solar coverage >= abundance threshold (effectively skips non-essential charging while preserving minimum SOC floor).
+
+    trigger:
+      # At P1 start — forecast already updated at 20:30
+      - platform: time
+        at: input_datetime.sg_time_start_p1
+        id: scheduled
+
+      # Midnight recalculation — forecast refreshed at 00:05
+      - platform: time
+        at: "00:10:00"
+        id: midnight_recalc
+
+      # Immediate trigger when smart mode is enabled
+      - platform: state
+        entity_id: input_boolean.sg_night_charge_smart_mode
+        to: "on"
+        id: toggle_enabled
+
+    condition:
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        state: "on"
+
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_limit_enabled
+        state: "on"
+
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_smart_mode
+        state: "on"
+
+    action:
+      # Calculate target SOC based on tomorrow's forecast and expected consumption
+      - service: input_number.set_value
+        target:
+          entity_id: input_number.sg_night_charge_target_soc
+        data:
+          value: >-
+            {# After midnight, "tomorrow" shifts to the wrong day — use "today" instead #}
+            {% if now().hour < 6 %}
+              {% set forecast = states('sensor.solcast_pv_forecast_forecast_today') | float(0) %}
+            {% else %}
+              {% set forecast = states('sensor.solcast_pv_forecast_forecast_tomorrow') | float(0) %}
+            {% endif %}
+            {% set confidence = states('input_number.sg_solar_forecast_confidence') | float(80) %}
+            {% set usable_solar = forecast * (confidence / 100) %}
+            {% set daily_consumption = states('input_number.sg_expected_daily_consumption') | float(13) %}
+            {% set battery_capacity = states('input_number.sg_battery_capacity') | float(9.6) %}
+            {% set min_charge = states('input_number.sg_min_charge_by_0600') | float(20) %}
+            {# Energy gap: how much consumption solar can't cover #}
+            {% set energy_gap = [0, daily_consumption - usable_solar] | max %}
+            {# SOC needed to fill the gap #}
+            {% set soc_for_gap = (energy_gap / battery_capacity * 100) if battery_capacity > 0 else 100 %}
+            {# Solar abundance: charge only to min_charge floor (thermostat protects SOC) #}
+            {% set abundance = states('input_number.sg_solar_abundance_threshold') | float(120) %}
+            {% set coverage_pct = (usable_solar / daily_consumption * 100) if daily_consumption > 0 else 0 %}
+            {% if coverage_pct >= abundance %}
+              {{ min_charge | int }}
+            {% else %}
+              {# Target SOC: enough to cover the gap, floored at min_charge #}
+              {{ [min_charge | int, [100, soc_for_gap | round(0)] | min] | max }}
+            {% endif %}
+
+      # Log the calculation
+      - service: system_log.write
+        data:
+          message: >-
+            [Sungrow Smart SOC Calculation] {% if now().hour < 6 %}{% set fc = states('sensor.solcast_pv_forecast_forecast_today') | float(0) %}{% set fc_label = 'today' %}{% else %}{% set fc = states('sensor.solcast_pv_forecast_forecast_tomorrow') | float(0) %}{% set fc_label = 'tomorrow' %}{% endif %}
+            {{ {'scheduled': 'Scheduled (21:00)', 'midnight_recalc': 'Midnight recalc (00:10)', 'toggle_enabled': 'Manual (toggle enabled)'}[trigger.id | default('')] | default('Manual/Test') }} -
+            Forecast ({{ fc_label }})={{ fc }} kWh,
+            Confidence={{ states('input_number.sg_solar_forecast_confidence') }}%,
+            Usable solar={{ (fc * states('input_number.sg_solar_forecast_confidence') | float(80) / 100) | round(1) }} kWh,
+            Expected consumption={{ states('input_number.sg_expected_daily_consumption') }} kWh,
+            Energy gap={{ [0, states('input_number.sg_expected_daily_consumption') | float(13) - (fc * states('input_number.sg_solar_forecast_confidence') | float(80) / 100)] | max | round(1) }} kWh,
+            Solar coverage={{ ((fc * states('input_number.sg_solar_forecast_confidence') | float(80) / 100) / [0.01, states('input_number.sg_expected_daily_consumption') | float(13)] | max * 100) | round(0) }}%
+            (abundance skip >= {{ states('input_number.sg_solar_abundance_threshold') }}%),
+            Battery capacity={{ states('input_number.sg_battery_capacity') }} kWh,
+            Min charge by 06:00={{ states('input_number.sg_min_charge_by_0600') }}%,
+            Target SOC={{ states('input_number.sg_night_charge_target_soc') }}%.
+          level: warning
+
+      # If the new target is above current SOC and battery is NOT charging,
+      # restart forced charge at P2 power. This handles the case where P2
+      # was skipped at 00:00 (old target reached), but the midnight recalc
+      # raised the target (e.g., updated forecast).
+      - if:
+          - condition: template
+            value_template: >-
+              {% set soc = states('sensor.battery_level') | float(0) %}
+              {% set target = states('input_number.sg_night_charge_target_soc') | float(100) %}
+              {% set hyst = states('input_number.sg_soc_hysteresis') | float(1) %}
+              {{ soc < (target - hyst) }}
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+                state: "Forced charge"
+          # Only during midnight recalc (not at 21:00 where P1 handles it,
+          # and not on manual toggle which shouldn't restart charging)
+          - condition: template
+            value_template: "{{ trigger.id == 'midnight_recalc' }}"
+          # Respect step enable toggles — if user disabled both, don't override
+          - condition: template
+            value_template: >-
+              {{ is_state('input_boolean.sg_step_2100_enabled', 'on') or
+                 is_state('input_boolean.sg_step_0000_enabled', 'on') }}
+          # Don't override skip decision — if 21:00 decided to skip due to
+          # solar abundance, respect that even if the recalc raised the target
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: sensor.sg_night_charge_skip_decision
+                state: "skip_charging"
+        then:
+          - service: input_select.select_option
+            data:
+              entity_id: input_select.set_sg_ems_mode
+              option: "Forced mode"
+          - delay:
+              milliseconds: 500
+          - service: input_select.select_option
+            data:
+              entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+              option: "Forced charge"
+          - delay:
+              milliseconds: 500
+          - variables:
+              p2_raw: "{{ states('input_number.sg_p2_total_w') | float(1200) | int }}"
+              ps_on: "{{ is_state('input_boolean.peak_shaving_enabled', 'on') }}"
+              grid_thr: "{{ states('input_number.peak_shaving_grid_threshold') | float(2450) }}"
+              grid_now: >-
+                {% set raw = states('sensor.ethernet_p1_dongel_pro_power_consumed') %}
+                {{ states('input_number.peak_shaving_grid_threshold') | float(2450) if raw in ['unavailable', 'unknown'] else raw | float(0) }}
+              ev_w: "{{ states('sensor.zaptec_charging_station_charge_power') | float(0) }}"
+              household: "{{ [0, grid_now | float - ev_w | float] | max }}"
+              ev_reserve_w: >-
+                {% from 'helpers.jinja' import in_time_window %}
+                {% set ev_night_on = is_state('input_boolean.ev_night_charging_enabled', 'on') %}
+                {% set ev_waiting = states('sensor.zaptec_charging_station_charger_mode') in ['connected_requesting', 'connected_finished'] %}
+                {% if ev_night_on and ev_waiting and ps_on %}
+                  {% set in_window = in_time_window('input_datetime.ev_night_start_time', 'input_datetime.ev_night_end_time', '00:00:00', '06:00:00') | trim == 'True' %}
+                  {{ (states('input_number.ev_min_charging_current') | float(6) * 230) | int if in_window else 0 }}
+                {% else %}
+                  0
+                {% endif %}
+              p2_safe: >-
+                {% if ps_on %}
+                  {{ [0, [p2_raw | int, (grid_thr | float - household | float - ev_w | float - (ev_reserve_w | float)) | int] | min] | max | int }}
+                {% else %}
+                  {{ p2_raw | int }}
+                {% endif %}
+          - service: input_number.set_value
+            target:
+              entity_id: input_number.set_sg_forced_charge_discharge_power
+            data:
+              value: "{{ p2_safe }}"
+          - service: system_log.write
+            data:
+              message: >-
+                [Sungrow Smart SOC] Midnight recalc: restarted charging at {{ p2_safe }}W
+                {% if ps_on and (p2_safe | int) < (p2_raw | int) %}(grid-clamped from {{ p2_raw }}W, household={{ household | round(0) }}W){% endif %}.
+                New target {{ states('input_number.sg_night_charge_target_soc') }}% >
+                current SOC {{ states('sensor.battery_level') }}%.
+              level: warning
+
+  - id: sg_night_charge_cleanup
+    alias: "Sungrow: Night charge cleanup on disable"
+    mode: single
+    description: >
+      Safety net: when night charge master toggle is turned off while
+      charging is active, immediately restore self-consumption mode
+      so the inverter doesn't stay stuck in Forced Charge indefinitely.
+    trigger:
+      - platform: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        to: 'off'
+    condition:
+      # Clean up if the inverter is in Forced mode (either actively charging
+      # or stopped by SOC limit monitor — both should be restored)
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+            state: "Forced charge"
+          - condition: state
+            entity_id: input_select.set_sg_ems_mode
+            state: "Forced mode"
+    action:
+      - service: script.sg_set_self_consumption_mode
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [Sungrow Night Charge] Night charge disabled while inverter was in Forced mode
+            (cmd={{ states('input_select.set_sg_battery_forced_charge_discharge_cmd') }}).
+            Restored self-consumption mode.
+          level: warning
+
+  - id: sg_night_charge_daytime_safety_net
+    alias: "Sungrow: Daytime forced-charge safety net"
+    mode: single
+    max_exceeded: silent
+    description: >
+      Periodic daytime check: if the inverter is stuck in Forced mode
+      with Forced charge (from night charging) after the 06:00 cleanup
+      window, restore self-consumption mode. Ignores daytime discharge
+      (Forced mode + Forced discharge) which is managed separately.
+      Catches missed 06:00 trigger (e.g. HA restart at 06:00).
+
+    trigger:
+      - platform: time_pattern
+        minutes: "/15"
+
+    condition:
+      # Only during daytime (after 06:00 cleanup, before evening P1 start)
+      - condition: template
+        value_template: >-
+          {% set h = now().hour %}
+          {{ h >= 7 and h < 20 }}
+
+      # Night charge must be enabled (otherwise cleanup-on-disable handles it)
+      - condition: state
+        entity_id: input_boolean.sg_night_charge_enabled
+        state: "on"
+
+      # We are OUTSIDE the night charging window
+      - condition: template
+        value_template: >-
+          {% from 'helpers.jinja' import safe_time %}
+          {% set start_t = safe_time('input_datetime.sg_time_start_p1', '21:00:00') %}
+          {% set now_t = now().strftime('%H:%M:%S') %}
+          {% if start_t < '06:00:00' %}
+            {{ not (now_t >= start_t and now_t < '06:00:00') }}
+          {% else %}
+            {{ not (now_t >= start_t or now_t < '06:00:00') }}
+          {% endif %}
+
+      # Inverter IS in Forced mode
+      - condition: state
+        entity_id: input_select.set_sg_ems_mode
+        state: "Forced mode"
+
+      # Battery command is Forced charge (NOT Forced discharge — don't
+      # interfere with daytime discharge peak shaving)
+      - condition: state
+        entity_id: input_select.set_sg_battery_forced_charge_discharge_cmd
+        state: "Forced charge"
+
+      # Daytime discharge is NOT active
+      - condition: state
+        entity_id: input_boolean.daytime_discharge_active
+        state: "off"
+
+    action:
+      - service: script.sg_set_self_consumption_mode
+        continue_on_error: true
+      - service: system_log.write
+        data:
+          message: >-
+            [Sungrow Safety Net] Inverter was stuck in Forced mode + Forced charge
+            during daytime ({{ now().strftime('%H:%M') }}). Restored self-consumption mode.
+            This likely means the 06:00 cleanup was missed (HA restart?).
+          level: warning
+
+template:
+  - sensor:
+      - name: "SG 06:00 planned action"
+        unique_id: sg_0600_planned_action
+        state: >-
+          {% set sel = states('input_select.sg_0600_action')|lower %}
+          {% if 'forced' in sel %}Forced mode + Stop (default)
+          {% else %}Self-consumption + Stop (default){% endif %}
+
+      - name: "SG night charge limit status"
+        unique_id: sg_night_charge_limit_status
+        icon: mdi:battery-charging-80
+        state: >-
+          {% if not is_state('input_boolean.sg_night_charge_limit_enabled', 'on') %}
+            Disabled
+          {% elif is_state('input_boolean.sg_night_charge_smart_mode', 'on') %}
+            Smart mode (Solcast)
+          {% else %}
+            Manual ({{ states('input_number.sg_night_charge_target_soc') }}%)
+          {% endif %}
+        attributes:
+          current_soc: "{{ states('sensor.battery_level') | float(0) }}"
+          target_soc: "{{ states('input_number.sg_night_charge_target_soc') | float(100) }}"
+          limit_reached: >-
+            {% set hyst = states('input_number.sg_soc_hysteresis') | float(1) %}
+            {{ states('sensor.battery_level') | float(0) >=
+               [states('input_number.sg_night_charge_target_soc') | float(100) + hyst, 100] | min }}
+
+      - name: "SG overnight consumption weighted average"
+        unique_id: sg_overnight_consumption_weighted_avg
+        unit_of_measurement: "kWh"
+        device_class: energy
+        icon: mdi:chart-line
+        state: >-
+          {# Use manual kWh override if set to non-zero value #}
+          {% set manual = states('input_number.sg_expected_overnight_consumption') | float(0) %}
+          {% if manual > 0 %}
+            {{ manual | round(2) }}
+          {% else %}
+            {# Calculate from household night power (W) × night hours #}
+            {# Night window: sg_time_start_p1 (default 21:00) to 06:00 #}
+            {% from 'helpers.jinja' import safe_time %}
+            {% set start_parts = safe_time('input_datetime.sg_time_start_p1', '21:00:00').split(':') %}
+            {% set start_h = start_parts[0] | int(21) %}
+            {% set start_m = start_parts[1] | int(0) %}
+            {% set start_min = start_h * 60 + start_m %}
+            {# Hours from P1 start to 06:00, handling midnight crossing #}
+            {% if start_min <= 360 %}
+              {% set night_hours = (360 - start_min) / 60 %}
+            {% else %}
+              {% set night_hours = (1440 - start_min + 360) / 60 %}
+            {% endif %}
+            {% set night_power_w = states('input_number.sg_household_night_power') | float(350) %}
+            {{ (night_power_w * night_hours / 1000) | round(2) }}
+          {% endif %}
+        attributes:
+          source: >-
+            {% if states('input_number.sg_expected_overnight_consumption') | float(0) > 0 %}
+              Manual override
+            {% else %}
+              Calculated ({{ states('input_number.sg_household_night_power') | float(350) | round(0) }}W × night hours)
+            {% endif %}
+          household_night_power_w: "{{ states('input_number.sg_household_night_power') | float(350) }}"
+
+      - name: "SG morning SOC estimate"
+        unique_id: sg_morning_soc_estimate
+        unit_of_measurement: "%"
+        icon: mdi:battery-clock-outline
+        state: >-
+          {% set current_soc = states('sensor.battery_level') | float(0) %}
+          {% set battery_cap = states('input_number.sg_battery_capacity') | float(9.6) %}
+          {% set overnight = states('sensor.sg_overnight_consumption_weighted_average') | float(3.5) %}
+          {% set drain_pct = (overnight / battery_cap * 100) if battery_cap > 0 else 0 %}
+          {{ [0, current_soc - drain_pct] | max | round(1) }}
+
+      - name: "SG available energy tomorrow"
+        unique_id: sg_available_energy_tomorrow
+        unit_of_measurement: "kWh"
+        device_class: energy
+        icon: mdi:solar-power-variant
+        state: >-
+          {% set morning_soc = states('sensor.sg_morning_soc_estimate') | float(0) %}
+          {% set battery_cap = states('input_number.sg_battery_capacity') | float(9.6) %}
+          {% set morning_kwh = morning_soc / 100 * battery_cap %}
+          {# After midnight, "tomorrow" = wrong day — use "today" instead #}
+          {% if now().hour < 6 %}
+            {% set forecast = states('sensor.solcast_pv_forecast_forecast_today') | float(0) %}
+          {% else %}
+            {% set forecast = states('sensor.solcast_pv_forecast_forecast_tomorrow') | float(0) %}
+          {% endif %}
+          {% set confidence = states('input_number.sg_solar_forecast_confidence') | float(80) %}
+          {% set usable_solar = forecast * (confidence / 100) %}
+          {{ (morning_kwh + usable_solar) | round(2) }}
+
+      - name: "SG usable solar tomorrow"
+        unique_id: sg_usable_solar_tomorrow
+        unit_of_measurement: "kWh"
+        device_class: energy
+        icon: mdi:solar-power-variant-outline
+        state: >-
+          {% if now().hour < 6 %}
+            {% set forecast = states('sensor.solcast_pv_forecast_forecast_today') | float(0) %}
+          {% else %}
+            {% set forecast = states('sensor.solcast_pv_forecast_forecast_tomorrow') | float(0) %}
+          {% endif %}
+          {% set confidence = states('input_number.sg_solar_forecast_confidence') | float(80) %}
+          {{ (forecast * confidence / 100) | round(2) }}
+
+      - name: "SG night charge skip decision"
+        unique_id: sg_night_charge_skip_decision
+        icon: mdi:skip-forward
+        state: >-
+          {% if not is_state('input_boolean.sg_night_charge_skip_enabled', 'on') %}
+            charge_normally
+          {% else %}
+            {% set current_soc = states('sensor.battery_level') | float(0) %}
+            {% set available_energy = states('sensor.sg_available_energy_tomorrow') | float(0) %}
+            {% set expected_daily = states('input_number.sg_expected_daily_consumption') | float(13) %}
+
+            {# Dynamic threshold based on current SOC #}
+            {% set high_soc_threshold = states('input_number.sg_skip_high_soc_threshold') | float(80) %}
+            {% set low_soc_threshold = states('input_number.sg_skip_low_soc_threshold') | float(50) %}
+            {% if current_soc >= high_soc_threshold %}
+              {% set threshold_pct = states('input_number.sg_skip_coverage_high_soc') | float(100) %}
+            {% elif current_soc <= low_soc_threshold %}
+              {% set threshold_pct = states('input_number.sg_skip_coverage_low_soc') | float(200) %}
+            {% else %}
+              {% set threshold_pct = states('input_number.sg_skip_coverage_threshold') | float(150) %}
+            {% endif %}
+            {% set required_energy = expected_daily * (threshold_pct / 100) %}
+
+            {% if available_energy >= required_energy %}
+              skip_charging
+            {% else %}
+              charge_normally
+            {% endif %}
+          {% endif %}
+        attributes:
+          current_soc: "{{ states('sensor.battery_level') | float(0) }}"
+          morning_soc_estimate: "{{ states('sensor.sg_morning_soc_estimate') | float(0) }}"
+          forecast: >-
+            {% if now().hour < 6 %}
+              {{ states('sensor.solcast_pv_forecast_forecast_today') | float(0) }}
+            {% else %}
+              {{ states('sensor.solcast_pv_forecast_forecast_tomorrow') | float(0) }}
+            {% endif %}
+          available_energy_tomorrow: "{{ states('sensor.sg_available_energy_tomorrow') | float(0) }}"
+          threshold_used: >-
+            {% set current_soc = states('sensor.battery_level') | float(0) %}
+            {% set high_soc_threshold = states('input_number.sg_skip_high_soc_threshold') | float(80) %}
+            {% set low_soc_threshold = states('input_number.sg_skip_low_soc_threshold') | float(50) %}
+            {% if current_soc >= high_soc_threshold %}
+              {{ states('input_number.sg_skip_coverage_high_soc') | float(100) | round(0) }}
+            {% elif current_soc <= low_soc_threshold %}
+              {{ states('input_number.sg_skip_coverage_low_soc') | float(200) | round(0) }}
+            {% else %}
+              {{ states('input_number.sg_skip_coverage_threshold') | float(150) | round(0) }}
+            {% endif %}
+          coverage_percentage: >-
+            {% set available_energy = states('sensor.sg_available_energy_tomorrow') | float(0) %}
+            {% set expected_daily = states('input_number.sg_expected_daily_consumption') | float(13) %}
+            {{ (available_energy / expected_daily * 100) | round(0) if expected_daily > 0 else 0 }}

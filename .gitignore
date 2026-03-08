@@ -1,0 +1,31 @@
+# Secrets (NEVER commit)
+config/secrets.yaml
+
+# Home Assistant runtime
+config/.storage/
+config/.cloud/
+config/home-assistant_v2.db
+config/home-assistant_v2.db-shm
+config/home-assistant_v2.db-wal
+config/home-assistant.log
+config/home-assistant.log.*
+config/tts/
+config/deps/
+config/.HA_VERSION
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

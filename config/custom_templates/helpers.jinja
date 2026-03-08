@@ -1,0 +1,106 @@
+{# ================================================================
+   Home Assistant Custom Jinja2 Macros
+   Usage: {% from 'helpers.jinja' import safe_time, grid_safe_ev_current, ... %}
+   ================================================================ #}
+
+{# ── safe_time ──────────────────────────────────────────────────
+   Reads an input_datetime entity, returns valid HH:MM:SS string.
+   Falls back to `default` when the entity is unavailable/unknown.
+   ─────────────────────────────────────────────────────────────── #}
+{% macro safe_time(entity, default='00:00:00') -%}
+  {%- set raw = states(entity) -%}
+  {%- if ':' in raw %}{{ raw }}{% else %}{{ default }}{% endif -%}
+{%- endmacro %}
+
+{# ── time_to_min ────────────────────────────────────────────────
+   Converts a HH:MM:SS string to minutes since midnight.
+   ─────────────────────────────────────────────────────────────── #}
+{% macro time_to_min(t) -%}
+  {{- t.split(':')[0] | int(0) * 60 + t.split(':')[1] | int(0) }}
+{%- endmacro %}
+
+{# ── battery_max_for_schedule ───────────────────────────────────
+   Returns the configured max charge power (W) for the current
+   P1/P2 night-charge phase.  Returns 0 outside the window.
+   Uses shift-based arithmetic to handle midnight crossing.
+   NOTE: Uses now() internally — see in_time_window caveat.
+   ─────────────────────────────────────────────────────────────── #}
+{% macro battery_max_for_schedule() -%}
+  {%- set p1_t = safe_time('input_datetime.sg_time_start_p1', '21:00:00') -%}
+  {%- set p2_t = safe_time('input_datetime.sg_time_p2', '00:00:00') -%}
+  {%- set now_m = now().hour * 60 + now().minute -%}
+  {%- set p1_m = time_to_min(p1_t) | int -%}
+  {%- set p2_m = time_to_min(p2_t) | int -%}
+  {%- set shift = 1440 - p1_m -%}
+  {%- set ns = (now_m + shift) % 1440 -%}
+  {%- set p2s = (p2_m + shift) % 1440 -%}
+  {%- set ends = (360 + shift) % 1440 -%}
+  {%- if ns < ends -%}
+    {%- if ns < p2s -%}
+      {{ states('input_number.sg_p1_total_w') | float(2000) }}
+    {%- else -%}
+      {{ states('input_number.sg_p2_total_w') | float(1200) }}
+    {%- endif -%}
+  {%- else -%}
+    0
+  {%- endif -%}
+{%- endmacro %}
+
+{# ── grid_safe_ev_current ──────────────────────────────────────
+   Given a desired charging current (A), returns the grid-safe
+   clamped value.  Returns 0 if grid headroom is insufficient.
+   Accounts for peak-shaving threshold and current EV draw.
+   ─────────────────────────────────────────────────────────────── #}
+{% macro grid_safe_ev_current(desired) -%}
+  {%- set ev_min = states('input_number.ev_min_charging_current') | float(6) -%}
+  {%- set ev_max = states('input_number.ev_max_charging_current') | float(8) -%}
+  {%- if is_state('input_boolean.peak_shaving_enabled', 'on') -%}
+    {%- set raw_grid = states('sensor.ethernet_p1_dongel_pro_power_consumed') -%}
+    {%- set threshold = states('input_number.peak_shaving_grid_threshold') | float(2450) -%}
+    {%- set grid_import = threshold if raw_grid in ['unavailable', 'unknown'] else raw_grid | float(0) -%}
+    {%- set charging = is_state('sensor.zaptec_charging_station_charger_mode', 'connected_charging') -%}
+    {%- set charge_w = states('sensor.zaptec_charging_station_charge_power') | float(0) -%}
+    {%- set setting_w = states('number.zaptec_charging_station_charger_max_current') | float(0) * 230 -%}
+    {%- set trust = ev_min * 230 * 0.5 -%}
+    {%- set current_ev_w = ((([charge_w, setting_w] | min) if charge_w > trust else setting_w) if charging else 0) -%}
+    {%- set headroom = threshold - grid_import + current_ev_w -%}
+    {%- if headroom < ev_min * 230 -%}
+      0
+    {%- else -%}
+      {%- set max_from_headroom = headroom / 230 -%}
+      {{ [ev_min, [desired | float(0), max_from_headroom, ev_max] | min] | max | int }}
+    {%- endif -%}
+  {%- else -%}
+    {{ [ev_min, [desired | float(0), ev_max] | min] | max | int }}
+  {%- endif -%}
+{%- endmacro %}
+
+{# ── in_time_window ────────────────────────────────────────────
+   Returns true/false for whether now() falls within the window
+   defined by two input_datetime entities.  Handles midnight
+   crossing automatically (when start > end lexicographically).
+   If start == end (zero-length window, e.g. unconfigured
+   input_datetime defaulting to 00:00:00), falls back to the
+   provided defaults.
+   IMPORTANT: This macro uses now() internally. HA only detects
+   now() in the template text itself, NOT inside imported macros.
+   When using this in a template sensor or binary_sensor, add
+   {% set _t = now() %} in the calling template to ensure HA
+   schedules periodic re-evaluation.
+   ─────────────────────────────────────────────────────────────── #}
+{% macro in_time_window(start_entity, end_entity, start_default='00:00:00', end_default='06:00:00') -%}
+  {%- set raw_s = states(start_entity) -%}
+  {%- set raw_e = states(end_entity) -%}
+  {%- set s = raw_s if ':' in raw_s else start_default -%}
+  {%- set e = raw_e if ':' in raw_e else end_default -%}
+  {%- if s == e -%}
+    {%- set s = start_default -%}
+    {%- set e = end_default -%}
+  {%- endif -%}
+  {%- set now_t = now().strftime('%H:%M:%S') -%}
+  {%- if s > e -%}
+    {{ now_t >= s or now_t < e }}
+  {%- else -%}
+    {{ now_t >= s and now_t < e }}
+  {%- endif -%}
+{%- endmacro %}
