@@ -26,40 +26,25 @@ Reusable logic lives in `config/custom_templates/helpers.jinja` and is imported 
 
 ## Data Flow
 
-```
-┌──────────────────────┐
-│ Sungrow SHx           │
-│ Inverter              │
-│ (Modbus TCP :502)     │
-└──────────┬───────────┘
-           │ Input/Holding Registers
-           ▼
-┌──────────────────────┐
-│ modbus_sungrow.yaml   │ ◄── 172 sensors + 33 automations
-│ (Protocol Layer)      │     Read sensors, write control registers
-└──────────┬───────────┘
-           │ Raw sensor entities
-           ▼
-┌──────────────────────┐
-│ Template Sensors      │ ◄── Binary sensors, calculated values
-│ (Derived States)      │     PV generating, battery charging, load power
-└──────────┬───────────┘
-           │ Processed entities
-           ▼
-┌──────────────────────────────────────────────────┐
-│                 Automation Layer                   │
-│                                                    │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────┐│
-│  │ Night Charge  │  │ Peak Shaving  │  │ EV       ││
-│  │ (6 auto.)     │  │ (5 auto.)     │  │ Surplus  ││
-│  │               │  │               │  │ (6 auto.)││
-│  └──────┬───────┘  └───────┬───────┘  └────┬─────┘│
-│         │                  │                │      │
-│         ▼                  ▼                ▼      │
-│  Modbus writes       P1 smart meter    Zaptec API  │
-│  (EMS mode,          feedback loop     (current    │
-│   forced charge)                        adjustment)│
-└──────────────────────────────────────────────────┘
+```mermaid
+graph TD
+    INV["**Sungrow SHx Inverter**\nModbus TCP :502"]
+    MOD["**modbus_sungrow.yaml**\n172 sensors + 33 automations\nRead sensors, write control registers"]
+    TPL["**Template Sensors**\nBinary sensors, calculated values\nPV generating, battery charging, load power"]
+
+    INV -->|"Input/Holding Registers"| MOD
+    MOD -->|"Raw sensor entities"| TPL
+    TPL -->|"Processed entities"| NC & PS & EV
+
+    subgraph Automation Layer
+        NC["**Night Charge**\n6 automations"]
+        PS["**Peak Shaving**\n5 automations"]
+        EV["**EV Surplus**\n6 automations"]
+    end
+
+    NC -->|"Modbus writes\n(EMS mode, forced charge)"| INV
+    PS -->|"P1 smart meter\nfeedback loop"| PS
+    EV -->|"Zaptec API\n(current adjustment)"| EV
 ```
 
 ## File Details
@@ -253,36 +238,19 @@ Checks if the current time falls within a configurable window defined by two `in
 
 The integration files are designed to work together through shared entities and macros:
 
-```
-                     ┌───────────────────┐
-                     │ modbus_sungrow     │
-                     │ (register R/W)     │
-                     └────┬─────┬────────┘
-                          │     ▲
-               Reads      │     │  Writes (EMS mode,
-               sensors    │     │  forced charge)
-                          ▼     │
-┌─────────────────┐  ┌─────────────────┐
-│ peak_shaving    │─▶│ sg_night_charge  │
-│                 │  │                  │
-│ Reads:          │  │ Sets:            │
-│ battery_max_    │  │ EMS mode         │
-│ for_schedule()  │  │ Charge power     │
-│ to know ceiling │  │ SOC targets      │
-└────────┬────────┘  └─────────────────┘
-         │
-         │ Clamps via
-         │ grid_safe_ev_current()
-         ▼
-┌─────────────────┐
-│ ev_surplus       │
-│                  │
-│ Reads:           │
-│ PV, load from    │
-│ modbus sensors   │
-│ Controls:        │
-│ Zaptec charger   │
-└─────────────────┘
+```mermaid
+graph TD
+    MOD["**modbus_sungrow**\n(register R/W)"]
+    NC["**sg_night_charge**\nSets: EMS mode,\nCharge power, SOC targets"]
+    PS["**peak_shaving**\nReads: battery_max_for_schedule()\nto know ceiling"]
+    EV["**ev_surplus**\nReads: PV, load from modbus sensors\nControls: Zaptec charger"]
+
+    MOD -->|"Reads sensors"| PS
+    MOD -->|"Reads sensors"| NC
+    NC -->|"Writes (EMS mode,\nforced charge)"| MOD
+    PS -->|"Reads battery_max_for_schedule()"| NC
+    PS -->|"Clamps via\ngrid_safe_ev_current()"| EV
+    EV -->|"Reads PV, load"| MOD
 ```
 
 - **Peak shaving → Night charge**: Peak shaving reads `battery_max_for_schedule()` to determine the current charge power ceiling. It reduces battery charge power within this range to keep grid import under the threshold.
